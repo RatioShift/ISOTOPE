@@ -19,14 +19,17 @@ function appShell({ activeTab, title, unreadNotifs = 0, body, narrow = false }) 
     { id: 'home', label: t('nav_home'), ic: 'house', href: '/app/home' },
     { id: 'mess', label: t('nav_mess'), ic: 'users', href: '/app/mess' },
     { id: 'cal', label: t('nav_cal'), ic: 'calendar-days', href: '/app/calendar' },
-    { id: 'more', label: t('nav_more'), ic: 'ellipsis', href: '/app/more' },
   ];
 
   const renderSidebarLinks = () => navItems.map((it) => `
     <a class="nav-item iso-act" href="${it.href}" data-link ${activeTab === it.id ? 'aria-current="page"' : ''}>
       ${icon(it.ic)}<span>${it.label}</span>
     </a>
-  `).join('');
+  `).join('') + `
+    <button type="button" class="nav-item iso-act" data-open-more ${activeTab === 'more' ? 'aria-current="page"' : ''}>
+      ${icon('ellipsis')}<span>${t('nav_more')}</span>
+    </button>
+  `;
 
   return `<div class="app-shell">
     <aside class="app-sidebar" aria-label="Main navigation">
@@ -49,9 +52,7 @@ function appShell({ activeTab, title, unreadNotifs = 0, body, narrow = false }) 
           <h1 class="app-header__title">${esc(title)}</h1>
         </div>
         <div class="app-header__right">
-          ${langToggleBtn()}
-          ${themeToggleBtn()}
-          <a href="/app/notifications" data-link class="iso-icon-btn iso-act" aria-label="Notifications">
+          <a href="/app/notifications" data-link class="iso-icon-btn iso-act" aria-label="${t('notifications')}">
             ${icon('bell', 'icon-sm')}
             ${unreadNotifs > 0 ? `<span class="notif-dot">${unreadNotifs > 9 ? '9+' : unreadNotifs}</span>` : ''}
           </a>
@@ -66,10 +67,87 @@ function appShell({ activeTab, title, unreadNotifs = 0, body, narrow = false }) 
       <a class="nav-item iso-act" href="/app/mess" data-link ${activeTab === 'mess' ? 'aria-current="page"' : ''}>${icon('users')}<span>${t('nav_mess')}</span></a>
       <button type="button" class="iso-fab iso-act" data-open-add aria-label="${t('add_entry')}">${icon('plus')}</button>
       <a class="nav-item iso-act" href="/app/calendar" data-link ${activeTab === 'cal' ? 'aria-current="page"' : ''}>${icon('calendar-days')}<span>${t('nav_cal')}</span></a>
-      <a class="nav-item iso-act" href="/app/more" data-link ${activeTab === 'more' ? 'aria-current="page"' : ''}>${icon('ellipsis')}<span>${t('nav_more')}</span></a>
+      <button type="button" class="nav-item iso-act" data-open-more ${activeTab === 'more' ? 'aria-current="page"' : ''}>${icon('ellipsis')}<span>${t('nav_more')}</span></button>
     </nav>
     ${devOutboxButton()}
   </div>`;
+}
+
+function openMoreDrawer() {
+  const drawer = document.getElementById('global-drawer');
+  if (!drawer) return;
+  const u = state.user || {};
+  const m = state.membership || {};
+  const initial = (u.fullName || u.email || 'U').trim()[0].toUpperCase();
+
+  drawer.innerHTML = `
+    <div class="row-between">
+      ${brandLockup({ href: '/app/home' })}
+      <button type="button" class="iso-icon-btn iso-act" data-close-drawer aria-label="Close">${icon('x', 'icon-sm')}</button>
+    </div>
+
+    <a class="drawer-profile-card iso-act" href="/onboarding/profile" data-link data-drawer-nav>
+      <span class="av" style="width:2.75rem;height:2.75rem;">${esc(initial)}</span>
+      <div style="min-width:0;">
+        <strong class="t-amount truncate" style="display:block;">${esc(u.fullName || 'User')}</strong>
+        <p class="t-caption muted truncate">${esc(u.email || '')}</p>
+      </div>
+      ${icon('chevron-right', 'icon-sm')}
+    </a>
+
+    <nav class="drawer-nav-group" aria-label="More menu">
+      <a class="drawer-item iso-act" href="/onboarding/profile" data-link data-drawer-nav>
+        <span class="drawer-item__icon">${icon('user', 'icon-sm')}</span>
+        <div style="min-width:0;">
+          <strong class="t-body" style="display:block;">${t('my_profile')}</strong>
+          <p class="t-caption muted truncate">${t('view_profile_sub')}</p>
+        </div>
+        ${icon('chevron-right', 'icon-sm')}
+      </a>
+
+      <a class="drawer-item iso-act" href="/app/mess" data-link data-drawer-nav>
+        <span class="drawer-item__icon k-rent">${icon('users', 'icon-sm')}</span>
+        <div style="min-width:0;">
+          <strong class="t-body" style="display:block;">${t('mess_profile')}</strong>
+          <p class="t-caption muted truncate">${esc(m.messName || t('view_mess_sub'))}</p>
+        </div>
+        ${icon('chevron-right', 'icon-sm')}
+      </a>
+
+      <a class="drawer-item iso-act" href="/app/meals" data-link data-drawer-nav>
+        <span class="drawer-item__icon k-meals">${icon('utensils', 'icon-sm')}</span>
+        <div style="min-width:0;">
+          <strong class="t-body" style="display:block;">${t('meals_page')}</strong>
+          <p class="t-caption muted truncate">${t('meals_sub')}</p>
+        </div>
+        ${icon('chevron-right', 'icon-sm')}
+      </a>
+
+      <a class="drawer-item iso-act" href="/app/bazar" data-link data-drawer-nav>
+        <span class="drawer-item__icon k-bazar">${icon('shopping-basket', 'icon-sm')}</span>
+        <div style="min-width:0;">
+          <strong class="t-body" style="display:block;">${t('bazar_page')}</strong>
+          <p class="t-caption muted truncate">${t('bazar_sub')}</p>
+        </div>
+        ${icon('chevron-right', 'icon-sm')}
+      </a>
+
+      <a class="drawer-item iso-act" href="/account/settings" data-link data-drawer-nav>
+        <span class="drawer-item__icon k-utility">${icon('settings', 'icon-sm')}</span>
+        <div style="min-width:0;">
+          <strong class="t-body" style="display:block;">${t('settings_title')}</strong>
+          <p class="t-caption muted truncate">${t('settings_sub')}</p>
+        </div>
+        ${icon('chevron-right', 'icon-sm')}
+      </a>
+    </nav>
+  `;
+
+  drawer.showModal();
+  drawer.querySelectorAll('[data-close-drawer], [data-drawer-nav]').forEach((el) => {
+    el.addEventListener('click', () => drawer.close());
+  });
+  drawer.onclick = (e) => { if (e.target === drawer) drawer.close(); };
 }
 
 function bindShellCommon(onAfterEntry) {
@@ -81,6 +159,9 @@ function bindShellCommon(onAfterEntry) {
   }
   document.querySelectorAll('[data-open-add]').forEach((b) => {
     b.onclick = () => openAddEntrySheet(onAfterEntry);
+  });
+  document.querySelectorAll('[data-open-more]').forEach((b) => {
+    b.onclick = () => openMoreDrawer();
   });
 }
 
@@ -483,55 +564,125 @@ export async function renderAppCalendar() {
   };
 }
 
-/* === /app/more === */
-export async function renderAppMore() {
-  const isMgr = state.membership?.role === 'manager';
+/* === /app/meals (Dedicated Meals page from More drawer) === */
+export async function renderAppMeals() {
+  let home, cal;
+  try {
+    [home, cal] = await Promise.all([api('/api/app/home'), api('/api/app/calendar')]);
+  } catch (err) {
+    if (err.extra?.redirect) return navigate(err.extra.redirect, { replace: true });
+    return navigate('/hub', { replace: true });
+  }
+
+  const todayMeal = cal.meals.find((m) => m.meal_date === cal.today)?.count ?? 2;
   const body = `
-    <div class="list-group">
-      <a class="iso-row iso-act" href="/onboarding/profile" data-link>
-        <span class="av">${esc((state.user?.fullName || 'U')[0])}</span>
+    <div class="iso-card iso-charge k-meals is-due stack-sm">
+      <div class="row-between">
         <div>
-          <strong class="t-body">${esc(state.user?.fullName || 'User')}</strong>
-          <p class="t-caption muted">${esc(state.user?.email || '')} · ${esc(state.membership?.messName || '')}</p>
+          <span class="t-caption secondary">${esc(formatMonthName(cal.month))}</span>
+          <h2 class="t-kpi num">${formatMeals(home.myMeals)} meals</h2>
         </div>
-        ${icon('chevron-right', 'icon-sm')}
-      </a>
+        <div class="text-right">
+          <span class="t-caption secondary">${t('meal_rate')}</span>
+          <p class="t-title-md num">${formatTaka(home.mealRatePaisa, { forceDecimals: true })}</p>
+        </div>
+      </div>
+      <p class="t-caption secondary">Mess total: ${formatMeals(home.totalMeals)} meals · Daily cut-off: ${esc(cal.cutoffTime)}</p>
+    </div>
+
+    <div class="iso-card stack-sm">
+      <div class="row-between">
+        <div>
+          <strong class="t-title-md">Today’s meals</strong>
+          <p class="t-caption muted">${esc(cal.today)}</p>
+        </div>
+        <div class="row-wrap">
+          <button type="button" class="iso-btn iso-btn--secondary iso-act" id="ml-dec" aria-label="Fewer meals">−</button>
+          <strong class="t-kpi num" id="ml-val" style="min-width:2.5rem;text-align:center;">${formatMeals(todayMeal)}</strong>
+          <button type="button" class="iso-btn iso-btn--secondary iso-act" id="ml-inc" aria-label="More meals">+</button>
+        </div>
+      </div>
+      <button type="button" class="iso-btn iso-btn--primary iso-btn--pill iso-act" id="ml-save">Save today’s meals</button>
     </div>
 
     <section class="stack-sm">
-      <h2 class="t-title-md">Mess & management</h2>
+      <h2 class="t-title-md">Daily meal log</h2>
       <div class="list-group">
-        <a class="iso-row iso-act" href="/hub" data-link>${icon('arrow-right-left', 'icon-sm')}<span>Hub / Leave mess</span>${icon('chevron-right', 'icon-sm')}</a>
-        <a class="iso-row iso-act" href="/app/mess/rules" data-link>${icon('file-text', 'icon-sm')}<span>Mess rules & consents</span>${icon('chevron-right', 'icon-sm')}</a>
-        <a class="iso-row iso-act" href="/app/mess/transfer" data-link>${icon('users', 'icon-sm')}<span>Manager transfer</span>${icon('chevron-right', 'icon-sm')}</a>
-        ${isMgr ? `
-          <a class="iso-row iso-act" href="/app/mess/requests" data-link>${icon('user-plus', 'icon-sm')}<span>Join requests</span>${icon('chevron-right', 'icon-sm')}</a>
-          <a class="iso-row iso-act" href="/app/mess/leave-requests" data-link>${icon('clock', 'icon-sm')}<span>Leave requests</span>${icon('chevron-right', 'icon-sm')}</a>
-          <a class="iso-row iso-act" href="/app/mess/security" data-link>${icon('shield', 'icon-sm')}<span>Mess security & audit log</span>${icon('chevron-right', 'icon-sm')}</a>
-          <a class="iso-row iso-act" href="/app/mess/close" data-link>${icon('trash-2', 'icon-sm')}<span>Close mess</span>${icon('chevron-right', 'icon-sm')}</a>
-        ` : ''}
+        ${cal.meals.slice().reverse().map((m) => `<div class="iso-row">
+          ${cellGlyph('meals')}
+          <div><strong class="t-body">${esc(m.meal_date)}</strong></div>
+          <strong class="t-amount num">${formatMeals(m.count)} meals</strong>
+        </div>`).join('') || `<div class="iso-row iso-row--no-icon"><span class="muted">No meals logged yet.</span></div>`}
       </div>
     </section>
-
-    <section class="stack-sm">
-      <h2 class="t-title-md">Account</h2>
-      <div class="list-group">
-        <a class="iso-row iso-act" href="/account/mess-history" data-link>${icon('history', 'icon-sm')}<span>Mess history</span>${icon('chevron-right', 'icon-sm')}</a>
-        <a class="iso-row iso-act" href="/account/security" data-link>${icon('shield', 'icon-sm')}<span>Account security</span>${icon('chevron-right', 'icon-sm')}</a>
-        <a class="iso-row iso-act" href="/privacy" data-link>${icon('file-text', 'icon-sm')}<span>Privacy & terms</span>${icon('chevron-right', 'icon-sm')}</a>
-      </div>
-    </section>
-
-    <button type="button" id="more-logout" class="iso-btn iso-btn--secondary iso-btn--block iso-act">${icon('logout', 'icon-sm')}<span>Sign out</span></button>
   `;
 
-  root().innerHTML = appShell({ activeTab: 'more', title: 'More', narrow: true, body });
-  bindShellCommon(renderAppMore);
-  document.getElementById('more-logout').onclick = async () => {
-    await api('/api/auth/logout', { method: 'POST' });
-    clearLocalAuthState();
-    navigate('/login', { replace: true });
+  root().innerHTML = appShell({ activeTab: 'more', title: t('meals_page'), narrow: true, body });
+  bindShellCommon(renderAppMeals);
+
+  const valEl = document.getElementById('ml-val');
+  document.getElementById('ml-dec').onclick = () => { valEl.textContent = formatMeals(Math.max(0, Number(valEl.textContent) - 0.5)); };
+  document.getElementById('ml-inc').onclick = () => { valEl.textContent = formatMeals(Math.min(10, Number(valEl.textContent) + 0.5)); };
+  document.getElementById('ml-save').onclick = async () => {
+    const res = await api('/api/app/entries', { method: 'POST', body: { type: 'meal', count: Number(valEl.textContent), date: cal.today } });
+    showToast(res.message);
+    renderAppMeals();
   };
+}
+
+/* === /app/bazar (Dedicated Bazar page from More drawer) === */
+export async function renderAppBazar() {
+  let home, cal;
+  try {
+    [home, cal] = await Promise.all([api('/api/app/home'), api('/api/app/calendar')]);
+  } catch (err) {
+    if (err.extra?.redirect) return navigate(err.extra.redirect, { replace: true });
+    return navigate('/hub', { replace: true });
+  }
+
+  const bazarCell = home.cells.find((c) => c.key === 'bazar') || { amountPaisa: 0, state: 'settled' };
+  const bazarEntries = cal.entries.filter((e) => e.category === 'bazar');
+
+  const body = `
+    <div class="iso-card iso-charge k-bazar is-settled stack-sm">
+      <div class="row-between">
+        <div>
+          <span class="t-caption" style="opacity:.86;">${t('cell_bazar')}</span>
+          <h2 class="t-kpi num">${formatTaka(bazarCell.amountPaisa, { showMinusSpace: true })}</h2>
+        </div>
+        <span class="badge badge--success">${t('state_credited')}</span>
+      </div>
+      <p class="t-caption" style="opacity:.9;">${t('todays_bazar')}: <strong>${esc(home.todayBazar?.name || '—')}</strong>${home.tomorrowBazar ? ` · Tomorrow: ${esc(home.tomorrowBazar.name)}` : ''}</p>
+    </div>
+
+    <div class="iso-card stack-sm">
+      <strong class="t-title-md">Your upcoming bazar turn(s)</strong>
+      <p class="t-caption secondary">${cal.myDutyDates.length ? cal.myDutyDates.join(', ') : 'No upcoming duty assigned this month.'}</p>
+      <button type="button" class="iso-btn iso-btn--primary iso-btn--pill iso-act" data-open-add>${t('add_entry')}</button>
+    </div>
+
+    <section class="stack-sm">
+      <h2 class="t-title-md">Bazar entries</h2>
+      <div class="list-group">
+        ${bazarEntries.map((e) => `<div class="iso-row">
+          ${cellGlyph('bazar')}
+          <div style="min-width:0;">
+            <strong class="t-body truncate" style="display:block;">${esc(e.title)}</strong>
+            <p class="t-caption muted">${esc(e.payment_state)}</p>
+          </div>
+          <strong class="t-amount num">${formatTaka(e.amount_paisa)}</strong>
+        </div>`).join('') || `<div class="iso-row iso-row--no-icon"><span class="muted">No bazar entries yet.</span></div>`}
+      </div>
+    </section>
+  `;
+
+  root().innerHTML = appShell({ activeTab: 'more', title: t('bazar_page'), narrow: true, body });
+  bindShellCommon(renderAppBazar);
+}
+
+/* === /app/more (redirects/opens settings cleanly if visited directly) === */
+export async function renderAppMore() {
+  navigate('/account/settings', { replace: true });
 }
 
 /* === /app/notifications (Context-aware: NO dashboard bottom nav if user is not in a mess!) === */

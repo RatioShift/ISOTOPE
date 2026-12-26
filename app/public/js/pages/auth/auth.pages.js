@@ -1,6 +1,6 @@
 /* Auth & Onboarding pages (Page tree sections 0 & 1) */
 import { api, state, refreshSession } from '../../core/api.js';
-import { signInWithGooglePopup } from '../../core/firebase.js';
+import { signInWithGooglePopup, syncUserToFirestore } from '../../core/firebase.js';
 import { navigate } from '../../core/router.js';
 import { icon } from '../../ui/icons.js';
 import { esc, formatCountdown, validateClientFields } from '../../ui/format.js';
@@ -123,6 +123,7 @@ export function renderLogin() {
       if (state.features?.realGoogleAuth) {
         const g = await signInWithGooglePopup();
         res = await api('/api/auth/google', { method: 'POST', body: { idToken: g.idToken } });
+        syncUserToFirestore(res.user);
       } else {
         const email = prompt('Demo Google account email (use a new email to see /complete-profile):', 'google.new@isotope.local');
         if (!email) return;
@@ -539,6 +540,7 @@ export function renderCompleteProfile() {
     try {
       const res = await api('/api/auth/complete-profile', { method: 'POST', body: payload });
       state.user = res.user;
+      syncUserToFirestore(res.user);
       navigate(res.nextRoute, { replace: true });
     } catch (err) {
       errBox.innerHTML = noticeBox('danger', err.message);

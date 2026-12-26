@@ -689,6 +689,92 @@
   margin-bottom: calc(-1 * var(--space-1));
 }
 
+/* === Mobile-App Slide-Over More Drawer (Isotope Design System v4) === */
+dialog.iso-drawer {
+  margin: 0 0 0 auto;
+  height: 100dvh;
+  max-height: 100dvh;
+  width: min(86vw, 21.5rem);
+  max-width: 100%;
+  border: 0;
+  border-left: var(--line-edge);
+  border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+  background: var(--bg-surface-elevated);
+  box-shadow: var(--elevation-over);
+  padding: calc(var(--space-5) + var(--safe-top)) var(--space-4) calc(var(--space-6) + var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  overflow-y: auto;
+  opacity: 0;
+  translate: calc(var(--iso-travel) * 100%) 0;
+  transition: opacity var(--iso-motion-exit), translate var(--iso-motion-exit),
+              display var(--iso-t2) allow-discrete, overlay var(--iso-t2) allow-discrete;
+}
+dialog.iso-drawer[open] {
+  opacity: 1;
+  translate: 0 0;
+  transition: opacity var(--iso-motion-enter), translate var(--iso-motion-enter);
+}
+@starting-style {
+  dialog.iso-drawer[open] { opacity: 0; translate: calc(var(--iso-travel) * 100%) 0; }
+}
+.drawer-profile-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--bg-surface);
+  border: var(--line-edge);
+  text-decoration: none;
+  color: inherit;
+  position: relative;
+  overflow: hidden;
+}
+.drawer-profile-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, #EDB345 0%, #B350AC 33%, #193BA1 66%, #01635B 100%);
+}
+.drawer-nav-group {
+  display: grid;
+  gap: 6px;
+}
+.drawer-item {
+  min-height: var(--size-row);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  text-decoration: none;
+  color: var(--text-primary);
+  background: transparent;
+  border: 1px solid transparent;
+  transition: background-color var(--iso-motion-press), border-color var(--iso-motion-press);
+}
+@media (hover: hover) {
+  .drawer-item:hover { background: var(--bg-surface); border-color: var(--border-subtle); }
+}
+.drawer-item__icon {
+  width: 2.375rem;
+  height: 2.375rem;
+  border-radius: var(--radius-chip);
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+  display: grid;
+  place-items: center;
+}
+.drawer-item__icon.k-meals   { background: var(--cell-meals-soft); color: var(--cell-meals-line); }
+.drawer-item__icon.k-bazar   { background: var(--cell-bazar-soft); color: var(--cell-bazar); }
+.drawer-item__icon.k-rent    { background: var(--cell-rent-soft);  color: var(--cell-rent); }
+.drawer-item__icon.k-utility { background: var(--cell-utility-soft); color: var(--cell-utility); }
+
 /* Main App Shell */
 .app-shell {
   min-height: 100dvh;
