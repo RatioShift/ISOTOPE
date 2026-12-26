@@ -1,0 +1,157 @@
+rules_version = '2';
+
+// Isotope Shared-Mess Security Rules (Firestore — Free Spark Plan Ready)
+// Copy-paste this entire file into: Firebase Console -> Firestore Database -> Rules -> Publish
+// Core invariants:
+// - Default deny everywhere.
+// - A user can ONLY read/edit their own profile and personal notifications.
+// - Cross-mess isolation: a member can ONLY read data inside a mess where they are an active/leaving member.
+// - Only the mess manager can approve/decline joins, verify/reject payments, publish rules, or remove members.
+// - Payment state can NEVER be set directly to 'settled' by a regular member (honest-state rule).
+// - Audit logs are append-only (never updated or deleted from client).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function memberDocPath(messId, uid) {
+      return /databases/$(database)/documents/messes/$(messId)/members/$(uid);
+    }
+
+    function isActiveMember(messId) {
+      return isSignedIn()
+        && exists(memberDocPath(messId, request.auth.uid))
+        && get(memberDocPath(messId, request.auth.uid)).data.status in ['active', 'leaving'];
+    }
+
+    function isManager(messId) {
+      return isActiveMember(messId)
+        && get(memberDocPath(messId, request.auth.uid)).data.role == 'manager';
+    }
+
+    // === 1. Users (owner-only private profile) ===
+    match /users/{uid} {
+      allow read: if isSelf(uid);
+      allow create: if isSelf(uid)
+        && request.resource.data.keys().hasAll(['fullName', 'email', 'createdAt']);
+      allow update: if isSelf(uid)
+        && request.resource.data.email == resource.data.email; // email changes go via Auth verification
+      allow delete: if false; // Account deletion is handled safely after leaving any active mess
+
+      // Personal notifications (owner read & mark-as-read only)
+      match /notifications/{notifId} {
+        allow read: if isSelf(uid);
+        allow update: if isSelf(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']);
+        allow create: if isSignedIn();
+        allow delete: if isSelf(uid);
+      }
+
+      // Read-only personal mess history archive
+      match /messHistory/{messId} {
+        allow read: if isSelf(uid);
+        allow write: if false;
+      }
+    }
+
+    // === 2. Messes (strict mess-scoped RBAC) ===
+    match /messes/{messId} {
+      // Any active/leaving member can read mess metadata
+      allow read: if isActiveMember(messId);
+      // Any verified user can create a new mess
+      allow create: if isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.status == 'active';
+      // Only manager can update mess settings/rules metadata
+      allow update: if isManager(messId);
+      allow delete: if false; // Mess close sets status='closed' instead of hard delete
+
+      // Members subcollection
+      match /members/{uid} {
+        allow read: if isActiveMember(messId) || isSelf(uid);
+        // Member can create their OWN join request ONLY with status='pending' and role='member'
+        allow create: if isSelf(uid)
+          && request.resource.data.status == 'pending'
+          && request.resource.data.role == 'member';
+        // Creator becomes initial manager only at mess creation; otherwise only manager approves/updates
+        allow update: if isManager(messId)
+          || (isSelf(uid) && resource.data.status == 'pending' && request.resource.data.status == 'cancelled');
+        allow delete: if false;
+      }
+
+      // Bill rules (versioned; only manager writes, members read)
+      match /rules/{ruleVersion} {
+        allow read: if isActiveMember(messId);
+        allow create, update: if isManager(messId);
+        allow delete: if false;
+
+        match /consents/{uid} {
+          allow read: if isActiveMember(messId);
+          allow create: if isSelf(uid) && isActiveMember(messId);
+          allow update, delete: if false;
+        }
+      }
+
+      // Ledger entries (honest payment state: member can mark 'verifying', ONLY manager can mark 'settled')
+      match /ledger/{entryId} {
+        allow read: if isActiveMember(messId);
+        allow create: if isActiveMember(messId)
+          && (isManager(messId) || (request.resource.data.userId == request.auth.uid && request.resource.data.paymentState != 'settled'));
+        allow update: if isManager(messId)
+          || (
+            isActiveMember(messId)
+            && resource.data.userId == request.auth.uid
+            && resource.data.paymentState == 'due'
+            && request.resource.data.paymentState == 'verifying'
+            && request.resource.data.amountPaisa == resource.data.amountPaisa
+          );
+        allow delete: if false;
+      }
+
+      // Daily meals
+      match /meals/{mealId} {
+        allow read: if isActiveMember(messId);
+        allow create, update: if isManager(messId)
+          || (isActiveMember(messId) && request.resource.data.userId == request.auth.uid && request.resource.data.count >= 0);
+        allow delete: if isManager(messId);
+      }
+
+      // Bazar rotation schedule
+      match /bazarSchedule/{dateId} {
+        allow read: if isActiveMember(messId);
+        allow write: if isManager(messId);
+      }
+
+      // Leave requests
+      match /leaveRequests/{reqId} {
+        allow read: if isManager(messId) || (isSignedIn() && resource.data.userId == request.auth.uid);
+        allow create: if isActiveMember(messId)
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.status == 'pending';
+        allow update: if isManager(messId)
+          || (isSelf(resource.data.userId) && resource.data.status == 'pending' && request.resource.data.status == 'cancelled');
+        allow delete: if false;
+      }
+
+      // Immutable audit log
+      match /auditLogs/{logId} {
+        allow read: if isManager(messId);
+        allow create: if isActiveMember(messId) && request.resource.data.actorUserId == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
