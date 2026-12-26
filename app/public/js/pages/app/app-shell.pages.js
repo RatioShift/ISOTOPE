@@ -86,7 +86,7 @@ function openMoreDrawer() {
       <button type="button" class="iso-icon-btn iso-act" data-close-drawer aria-label="Close">${icon('x', 'icon-sm')}</button>
     </div>
 
-    <a class="drawer-profile-card iso-act" href="/onboarding/profile" data-link data-drawer-nav>
+    <a class="drawer-profile-card iso-act" href="/account/profile" data-link data-drawer-nav>
       <span class="av" style="width:2.75rem;height:2.75rem;">${esc(initial)}</span>
       <div style="min-width:0;">
         <strong class="t-amount truncate" style="display:block;">${esc(u.fullName || 'User')}</strong>
@@ -96,15 +96,6 @@ function openMoreDrawer() {
     </a>
 
     <nav class="drawer-nav-group" aria-label="More menu">
-      <a class="drawer-item iso-act" href="/onboarding/profile" data-link data-drawer-nav>
-        <span class="drawer-item__icon">${icon('user', 'icon-sm')}</span>
-        <div style="min-width:0;">
-          <strong class="t-body" style="display:block;">${t('my_profile')}</strong>
-          <p class="t-caption muted truncate">${t('view_profile_sub')}</p>
-        </div>
-        ${icon('chevron-right', 'icon-sm')}
-      </a>
-
       <a class="drawer-item iso-act" href="/app/mess" data-link data-drawer-nav>
         <span class="drawer-item__icon k-rent">${icon('users', 'icon-sm')}</span>
         <div style="min-width:0;">
@@ -135,7 +126,7 @@ function openMoreDrawer() {
       <a class="drawer-item iso-act" href="/account/settings" data-link data-drawer-nav>
         <span class="drawer-item__icon k-utility">${icon('settings', 'icon-sm')}</span>
         <div style="min-width:0;">
-          <strong class="t-body" style="display:block;">${t('settings_title')}</strong>
+          <strong class="t-body" style="display:block;">${t('settings_short')}</strong>
           <p class="t-caption muted truncate">${t('settings_sub')}</p>
         </div>
         ${icon('chevron-right', 'icon-sm')}
@@ -445,17 +436,23 @@ export async function renderAppMess() {
     return navigate('/hub', { replace: true });
   }
 
+  const isMgr = data.mess.role === 'manager';
   const totalMessMeals = data.members.reduce((s, m) => s + Number(m.meals || 0), 0);
   const body = `
-    <div class="iso-card grid-two">
-      <div>
-        <span class="t-caption muted">Mess</span>
-        <p class="t-title-md"><sup class="t-micro muted">${formatMeals(totalMessMeals)}</sup>${esc(data.mess.name)}</p>
+    <div class="iso-card stack-sm">
+      <div class="grid-two">
+        <div>
+          <span class="t-caption muted">Mess</span>
+          <p class="t-title-md"><sup class="t-micro muted">${formatMeals(totalMessMeals)}</sup>${esc(data.mess.name)}</p>
+          <p class="t-caption muted">${esc(data.mess.uniqueCode)} · ${esc(data.mess.paymentMethod)} ${esc(data.mess.paymentNumber)}</p>
+        </div>
+        <div class="text-right">
+          <span class="t-caption muted">Manager</span>
+          <p class="t-title-md">${esc(data.mess.managerName)}</p>
+          <p class="t-caption muted">Cut-off: ${esc(data.mess.mealCutoffTime || '10:00')}</p>
+        </div>
       </div>
-      <div class="text-right">
-        <span class="t-caption muted">Manager</span>
-        <p class="t-title-md">${esc(data.mess.managerName)}</p>
-      </div>
+      ${isMgr ? `<button type="button" id="edit-mess-btn" class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.625rem;">${t('edit_mess_profile')}</button>` : ''}
     </div>
 
     <div class="iso-card grid-two">
@@ -497,8 +494,62 @@ export async function renderAppMess() {
     </section>
   `;
 
-  root().innerHTML = appShell({ activeTab: 'mess', title: 'Mess', narrow: true, body });
+  root().innerHTML = appShell({ activeTab: 'mess', title: t('mess_profile'), narrow: true, body });
   bindShellCommon(renderAppMess);
+
+  const editMessBtn = document.getElementById('edit-mess-btn');
+  if (editMessBtn) {
+    editMessBtn.onclick = () => {
+      openSheet(`<div class="stack">
+        <div class="row-between">
+          <h2 class="t-title-lg">${t('edit_mess_profile')}</h2>
+          <button type="button" class="iso-icon-btn iso-act" data-close-sheet aria-label="Close">${icon('x')}</button>
+        </div>
+        <div id="em-mess-err"></div>
+        <form id="em-mess-form" class="stack-sm">
+          <div class="field-group">
+            <label class="field-label" for="mm-name">Mess name</label>
+            <input class="iso-field" id="mm-name" value="${esc(data.mess.name)}" required>
+          </div>
+          <div class="grid-two" style="gap:var(--space-2);">
+            <div class="field-group">
+              <label class="field-label" for="mm-method">Payment method</label>
+              <input class="iso-field" id="mm-method" value="${esc(data.mess.paymentMethod || 'bKash')}">
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="mm-num">Payment number</label>
+              <input class="iso-field" id="mm-num" value="${esc(data.mess.paymentNumber || '')}">
+            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="mm-cut">Daily meal cut-off (HH:MM)</label>
+            <input class="iso-field" id="mm-cut" value="${esc(data.mess.mealCutoffTime || '10:00')}" placeholder="10:00">
+          </div>
+          <button type="submit" class="iso-btn iso-btn--primary iso-btn--pill iso-btn--block iso-act">Save mess profile</button>
+        </form>
+      </div>`, (sheet) => {
+        sheet.querySelector('#em-mess-form').onsubmit = async (e) => {
+          e.preventDefault();
+          try {
+            await api('/api/app/mess/profile', {
+              method: 'POST',
+              body: {
+                name: sheet.querySelector('#mm-name').value.trim(),
+                paymentMethod: sheet.querySelector('#mm-method').value.trim(),
+                paymentNumber: sheet.querySelector('#mm-num').value.trim(),
+                mealCutoffTime: sheet.querySelector('#mm-cut').value.trim(),
+              },
+            });
+            sheet.close();
+            showToast('Mess profile updated.');
+            renderAppMess();
+          } catch (err) {
+            sheet.querySelector('#em-mess-err').innerHTML = noticeBox('danger', err.message);
+          }
+        };
+      });
+    };
+  }
 }
 
 /* === /app/calendar === */

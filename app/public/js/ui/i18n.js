@@ -112,6 +112,9 @@ const DICT = {
     meals_sub: 'Daily meal log & monthly count',
     bazar_sub: 'Bazar turns, credits & entries',
     settings_sub: 'Theme, language, security & sign out',
+    settings_short: 'Settings',
+    edit_profile: 'Edit profile',
+    edit_mess_profile: 'Edit mess profile',
   },
   bn: {
     welcome_back: 'স্বাগতম',
@@ -223,6 +226,9 @@ const DICT = {
     meals_sub: 'দৈনিক মিল ও মাসিক হিসাব',
     bazar_sub: 'বাজারের পালা, জমা ও খরচ',
     settings_sub: 'থিম, ভাষা, সিকিউরিটি ও সাইন আউট',
+    settings_short: 'সেটিংস',
+    edit_profile: 'প্রোফাইল এডিট',
+    edit_mess_profile: 'মেস প্রোফাইল এডিট',
   },
 };
 

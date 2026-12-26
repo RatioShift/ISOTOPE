@@ -15,7 +15,7 @@ import {
   renderCloseMess, renderRules, renderMessSecurity,
 } from './pages/mess/manager.pages.js';
 import {
-  renderProfileEdit, renderMessHistory, renderMessHistoryDetail, renderAccountSecurity,
+  renderProfileOverview, renderProfileEdit, renderMessHistory, renderMessHistoryDetail, renderAccountSecurity,
 } from './pages/account/account.pages.js';
 import {
   renderAppHome, renderAppMess, renderAppCalendar, renderAppMeals, renderAppBazar, renderAppMore, renderNotifications,
@@ -60,6 +60,7 @@ registerRoute('/app/mess/rules', renderRules);
 registerRoute('/app/mess/security', renderMessSecurity);
 
 // 4. Profile & Account
+registerRoute('/account/profile', renderProfileOverview);
 registerRoute('/onboarding/profile', renderProfileEdit);
 registerRoute('/account/settings', renderAccountSettings);
 registerRoute('/account/mess-history', renderMessHistory);
