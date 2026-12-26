@@ -64,3 +64,32 @@ export function formatCountdown(ms) {
   if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
+
+/* Global DRY client-side validators (mirror server rules) */
+export function normalizeBdPhone(raw) {
+  let n = String(raw || '').replace(/[\s\-()]/g, '').trim();
+  if (n.startsWith('+880')) n = '0' + n.slice(4);
+  else if (n.startsWith('880') && n.length === 13) n = '0' + n.slice(3);
+  return n;
+}
+
+export function validateClientFields({ fullName, email, phone, dateOfBirth } = {}) {
+  if (fullName !== undefined) {
+    const n = String(fullName || '').trim();
+    if (n.length < 2 || n.length > 80) return 'Enter your full name (2–80 characters).';
+  }
+  if (email !== undefined) {
+    const e = String(email || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) return 'Enter a valid email address.';
+  }
+  if (phone !== undefined) {
+    const p = normalizeBdPhone(phone);
+    if (!/^01[3-9]\d{8}$/.test(p)) return 'Enter a valid Bangladesh mobile number (013–019, 11 digits).';
+  }
+  if (dateOfBirth !== undefined) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateOfBirth || ''))) {
+      return 'Enter a valid date of birth (DD / MM / YYYY).';
+    }
+  }
+  return null;
+}

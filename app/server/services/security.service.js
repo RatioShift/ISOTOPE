@@ -110,14 +110,41 @@ export function notifyUser({ userId, messId = null, type, title, body, linkPath 
 }
 
 export function queueEmail({ toEmail, subject, bodyText, preview = null }) {
-  if (IS_PROD) {
-    // Production hook: plug real SMTP/SES provider here without logging secrets.
-    return;
+  const resendKey = process.env.RESEND_API_KEY;
+  const emailFrom = process.env.EMAIL_FROM || 'Isotope <onboarding@resend.dev>';
+
+  if (resendKey) {
+    // Non-blocking real email delivery via Resend HTTPS API (works on Vercel & Node without extra packages)
+    fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: emailFrom,
+        to: [toEmail],
+        subject,
+        text: bodyText,
+      }),
+    }).then(async (res) => {
+      if (!res.ok) {
+        const msg = await res.text().catch(() => '');
+        console.error('[email-error]', res.status, msg.slice(0, 180));
+      }
+    }).catch((err) => {
+      console.error('[email-error]', err?.message || 'Failed to send email');
+    });
+  } else if (IS_PROD) {
+    console.warn('[email-warning] RESEND_API_KEY is not set; production email was not delivered to', toEmail);
   }
-  getDb().prepare(`
-    INSERT INTO dev_outbox_emails (id, to_email, subject, preview_code_or_link, body_text, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(randomId(10), toEmail, subject, preview, bodyText, nowIso());
+
+  if (!IS_PROD) {
+    getDb().prepare(`
+      INSERT INTO dev_outbox_emails (id, to_email, subject, preview_code_or_link, body_text, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(randomId(10), toEmail, subject, preview, bodyText, nowIso());
+  }
 }
 
 export function runHousekeeping() {
