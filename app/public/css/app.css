@@ -37,14 +37,15 @@
 .auth-main {
   width: 100%;
   max-width: 100%;
-  display: flex; flex-direction: column; gap: var(--space-3);
+  flex: 1;
+  display: flex; flex-direction: column; gap: 0;
 }
 .auth-stage {
   border-radius: 0;
   overflow: hidden;
   background: var(--bg-surface-elevated);
   border: 0;
-  min-height: 100dvh;
+  flex: 1;
   display: flex;
   flex-direction: column;
 }
@@ -55,10 +56,12 @@
     background: var(--bg-canvas);
   }
   .auth-main {
+    flex: 0 0 auto;
     max-width: 26.5rem;
     gap: var(--space-4);
   }
   .auth-stage {
+    flex: 0 0 auto;
     min-height: auto;
     border-radius: 2rem;
     border: var(--line-edge);
@@ -497,10 +500,14 @@
 
 /* Compact collapsible Demo Accounts below the pure card */
 .demo-drawer {
+  margin: var(--space-2) var(--space-4) var(--space-4);
   border: var(--line-edge);
   background: var(--bg-surface);
   border-radius: var(--radius-card);
   padding: var(--space-2) var(--space-4);
+}
+@media (min-width: 36rem) {
+  .demo-drawer { margin: 0; }
 }
 .demo-drawer summary {
   cursor: pointer;
@@ -885,6 +892,7 @@ dialog.iso-drawer[open] {
 .row-between { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
 .row-wrap { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .grid-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-card); }
+.grid-two > * { min-width: 0; }
 .divider-line {
   display: flex; align-items: center; gap: var(--space-3);
   color: var(--text-muted); font: var(--caption);
