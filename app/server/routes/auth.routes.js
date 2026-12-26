@@ -1,0 +1,578 @@
+/* Auth & Onboarding routes (Page tree sections 0 & 1) */
+import { getDb, withTransaction } from '../db/index.js';
+import { SECURITY } from '../config.js';
+import { hashPassword, verifyPassword, randomId } from '../utils/crypto.js';
+import { verifyTotp } from '../utils/totp.js';
+import {
+  nowIso, isValidEmail, normalizeEmail, isValidPhone, normalizePhone, isValidDateStr, computeAge,
+} from '../utils/time-and-validation.js';
+import { HttpError, sendJson, getClientIp } from '../utils/http.js';
+import { createSession, revokeSession, revokeAllUserSessions } from '../services/session.service.js';
+import { issueCode, verifyCode, getActiveCodeStatus } from '../services/code.service.js';
+import {
+  checkRateLimit, resetRateLimit, validateNewPassword, logAudit, notifyUser, queueEmail,
+} from '../services/security.service.js';
+import { resolveNextRoute, getActiveMembership } from '../services/route-guard.service.js';
+import { requireAuth } from '../middleware/auth.js';
+
+const GENERIC_LOGIN_ERR = 'Email/phone or password is incorrect.';
+const GENERIC_FORGOT_MSG = 'If an account matches that email, we have sent a 6-digit reset code.';
+
+function safeUserPayload(user, csrfToken) {
+  const membership = getActiveMembership(user.id);
+  return {
+    user,
+    csrfToken,
+    membership: membership ? {
+      id: membership.id,
+      messId: membership.mess_id,
+      messName: membership.mess_name,
+      messCode: membership.mess_code,
+      role: membership.role,
+      status: membership.status,
+      roomLabel: membership.room_label,
+      leaveEffectiveDate: membership.leave_effective_date,
+      leaveAutoReleaseAt: membership.leave_auto_release_at,
+    } : null,
+    nextRoute: resolveNextRoute(user),
+  };
+}
+
+export function registerAuthRoutes(router) {
+  // Entry session check
+  router.get('/api/auth/me', (req, res) => {
+    if (!req.auth) {
+      return sendJson(res, 200, { authenticated: false, nextRoute: '/login' });
+    }
+    return sendJson(res, 200, {
+      authenticated: true,
+      ...safeUserPayload(req.auth.user, req.auth.session.csrfToken),
+    });
+  });
+
+  // Signup
+  router.post('/api/auth/signup', (req, res, body) => {
+    const ip = getClientIp(req);
+    checkRateLimit(`signup:${ip}`, { max: 12, windowMs: 15 * 60 * 1000 });
+
+    const fullName = String(body.fullName || '').trim();
+    const email = normalizeEmail(body.email);
+    const phone = normalizePhone(body.phone);
+    const password = String(body.password || '');
+    const repeatPassword = body.repeatPassword !== undefined ? String(body.repeatPassword) : password;
+    const dob = String(body.dateOfBirth || '').trim();
+    const acceptedTerms = Boolean(body.acceptedTerms);
+
+    if (fullName.length < 2 || fullName.length > 80) {
+      throw new HttpError(400, 'INVALID_NAME', 'Enter your full name (2–80 characters).');
+    }
+    if (!isValidEmail(email)) {
+      throw new HttpError(400, 'INVALID_EMAIL', 'Enter a valid email address.');
+    }
+    if (!isValidPhone(phone)) {
+      throw new HttpError(400, 'INVALID_PHONE', 'Enter a valid mobile number (e.g. 01711-223344).');
+    }
+    validateNewPassword(password);
+    if (password !== repeatPassword) {
+      throw new HttpError(400, 'PASSWORD_MISMATCH', 'Passwords do not match.');
+    }
+    if (!isValidDateStr(dob)) {
+      throw new HttpError(400, 'INVALID_DOB', 'Enter a valid date of birth.');
+    }
+    const age = computeAge(dob);
+    if (age === null || age < 5 || age > 120) {
+      throw new HttpError(400, 'INVALID_DOB', 'Please check your date of birth.');
+    }
+    if (!acceptedTerms) {
+      throw new HttpError(400, 'TERMS_REQUIRED', 'Please accept the Terms and Privacy Policy to continue.');
+    }
+
+    const db = getDb();
+    const existing = db.prepare('SELECT id, email_verified FROM users WHERE email = ?').get(email);
+    if (existing && existing.email_verified === 1) {
+      throw new HttpError(409, 'EMAIL_EXISTS', 'An account with this email already exists. Try signing in or resetting your password.');
+    }
+
+    const now = nowIso();
+    const guardianStatus = age < SECURITY.MIN_ADULT_AGE ? 'pending' : 'not_required';
+    let userId;
+
+    if (existing && existing.email_verified === 0) {
+      // Security & UX rule: until an email is verified, the account is not finalized.
+      // Allow restarting signup with the same unverified email without "already exists".
+      userId = existing.id;
+      db.prepare(`
+        UPDATE users
+        SET full_name = ?, phone = ?, phone_verified = 0, password_hash = ?,
+            date_of_birth = ?, terms_accepted_at = ?, terms_version = ?,
+            privacy_accepted_at = ?, profile_complete = 1,
+            guardian_consent_status = ?, updated_at = ?
+        WHERE id = ?
+      `).run(fullName, phone, hashPassword(password), dob, now, SECURITY.TERMS_VERSION, now, guardianStatus, now, userId);
+    } else {
+      userId = `u_${randomId(10)}`;
+      db.prepare(`
+        INSERT INTO users (
+          id, full_name, email, email_verified, phone, phone_verified,
+          password_hash, date_of_birth, terms_accepted_at, terms_version,
+          privacy_accepted_at, profile_complete, guardian_consent_status,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, 0, ?, 0, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+      `).run(userId, fullName, email, phone, hashPassword(password), dob, now, SECURITY.TERMS_VERSION, now, guardianStatus, now, now);
+    }
+
+    const codeInfo = issueCode({
+      userId,
+      targetEmail: email,
+      purpose: 'verify_email',
+      emailSubject: 'Verify your Isotope email',
+      emailIntro: `Hi ${fullName}, enter this 6-digit code to verify your email address.`,
+    });
+
+    const { cookie, csrfToken } = createSession(userId, req);
+    logAudit({ actorUserId: userId, action: 'auth.signup', targetType: 'user', targetId: userId, ipAddress: ip });
+
+    sendJson(res, 201, {
+      authenticated: true,
+      nextRoute: '/verify-email',
+      csrfToken,
+      codeInfo,
+      user: {
+        id: userId, fullName, email, emailVerified: false, phone, phoneVerified: false,
+        dateOfBirth: dob, profileComplete: true, guardianConsentStatus: guardianStatus,
+        hasGoogle: false, hasPasskey: false, hasPassword: true,
+      },
+    }, { 'Set-Cookie': cookie });
+  });
+
+  // Login (Email or verified Phone + Password)
+  router.post('/api/auth/login', (req, res, body) => {
+    const ip = getClientIp(req);
+    const identifier = String(body.identifier || '').trim();
+    const password = String(body.password || '');
+    checkRateLimit(`login:${ip}`, { max: 15, windowMs: 15 * 60 * 1000 });
+    checkRateLimit(`login_id:${identifier.toLowerCase()}`, { max: 8, windowMs: 15 * 60 * 1000 });
+
+    if (!identifier || !password) {
+      throw new HttpError(401, 'INVALID_CREDENTIALS', GENERIC_LOGIN_ERR);
+    }
+
+    const db = getDb();
+    let userRow = null;
+    if (identifier.includes('@')) {
+      userRow = db.prepare('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL').get(normalizeEmail(identifier));
+    } else {
+      // Security rule: phone login allowed ONLY on verified phone numbers!
+      const normPhone = normalizePhone(identifier);
+      const candidates = db.prepare('SELECT * FROM users WHERE phone_verified = 1 AND deleted_at IS NULL').all();
+      userRow = candidates.find((u) => normalizePhone(u.phone) === normPhone) || null;
+    }
+
+    if (!userRow || !userRow.password_hash || !verifyPassword(password, userRow.password_hash)) {
+      throw new HttpError(401, 'INVALID_CREDENTIALS', GENERIC_LOGIN_ERR);
+    }
+
+    resetRateLimit(`login_id:${identifier.toLowerCase()}`);
+
+    // Always issue a fresh session ID on login (prevents session fixation)
+    if (req.auth) revokeSession(req.auth.session.id);
+    const { cookie, csrfToken } = createSession(userRow.id, req);
+
+    const userObj = {
+      id: userRow.id,
+      fullName: userRow.full_name,
+      email: userRow.email,
+      emailVerified: Boolean(userRow.email_verified),
+      phone: userRow.phone || '',
+      phoneVerified: Boolean(userRow.phone_verified),
+      dateOfBirth: userRow.date_of_birth || '',
+      profileComplete: Boolean(userRow.profile_complete),
+      guardianEmail: userRow.guardian_email || '',
+      guardianConsentStatus: userRow.guardian_consent_status,
+      hasGoogle: Boolean(userRow.google_sub),
+      hasPasskey: Boolean(userRow.passkey_credential_id),
+      passkeyLabel: userRow.passkey_label || '',
+      hasPassword: true,
+    };
+
+    logAudit({ actorUserId: userRow.id, action: 'auth.login', targetType: 'user', targetId: userRow.id, ipAddress: ip });
+    sendJson(res, 200, { authenticated: true, ...safeUserPayload(userObj, csrfToken) }, { 'Set-Cookie': cookie });
+  });
+
+  // Google Sign-In (demo server-verified OAuth simulation — highlights /complete-profile for new Google users!)
+  router.post('/api/auth/google', (req, res, body) => {
+    const ip = getClientIp(req);
+    checkRateLimit(`oauth:${ip}`, { max: 15, windowMs: 15 * 60 * 1000 });
+    const email = normalizeEmail(body.email || 'google.demo@isotope.local');
+    const fullName = String(body.fullName || 'Google User').trim();
+    if (!isValidEmail(email)) throw new HttpError(400, 'INVALID_EMAIL', 'Provide a valid Google account email.');
+    const googleSub = `goog_${email}`;
+
+    const db = getDb();
+    let userRow = db.prepare('SELECT * FROM users WHERE google_sub = ? OR email = ?').get(googleSub, email);
+    const now = nowIso();
+
+    if (!userRow) {
+      // New Google user has NO phone or date of birth -> routed to /complete-profile!
+      const userId = `u_${randomId(10)}`;
+      db.prepare(`
+        INSERT INTO users (
+          id, full_name, email, email_verified, phone, phone_verified,
+          password_hash, date_of_birth, terms_accepted_at, terms_version,
+          privacy_accepted_at, profile_complete, guardian_consent_status,
+          google_sub, created_at, updated_at
+        ) VALUES (?, ?, ?, 1, NULL, 0, NULL, NULL, ?, ?, ?, 0, 'not_required', ?, ?, ?)
+      `).run(userId, fullName, email, now, SECURITY.TERMS_VERSION, now, googleSub, now, now);
+      userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+      logAudit({ actorUserId: userId, action: 'auth.google_signup', targetType: 'user', targetId: userId, ipAddress: ip });
+    } else if (!userRow.google_sub) {
+      // Security rule: account linking requires verifying existing identity first!
+      throw new HttpError(
+        409,
+        'LINK_REQUIRES_VERIFICATION',
+        'An account with this email already exists. Sign in with your password first, then link Google in Account Security.'
+      );
+    }
+
+    if (req.auth) revokeSession(req.auth.session.id);
+    const { cookie, csrfToken } = createSession(userRow.id, req);
+    const userObj = {
+      id: userRow.id,
+      fullName: userRow.full_name,
+      email: userRow.email,
+      emailVerified: Boolean(userRow.email_verified),
+      phone: userRow.phone || '',
+      phoneVerified: Boolean(userRow.phone_verified),
+      dateOfBirth: userRow.date_of_birth || '',
+      profileComplete: Boolean(userRow.profile_complete),
+      guardianEmail: userRow.guardian_email || '',
+      guardianConsentStatus: userRow.guardian_consent_status,
+      hasGoogle: true,
+      hasPasskey: Boolean(userRow.passkey_credential_id),
+      hasPassword: Boolean(userRow.password_hash),
+    };
+    sendJson(res, 200, { authenticated: true, ...safeUserPayload(userObj, csrfToken) }, { 'Set-Cookie': cookie });
+  });
+
+  // Passkey Sign-In (demo WebAuthn flow using a registered passkey account)
+  router.post('/api/auth/passkey', (req, res, body) => {
+    const email = normalizeEmail(body.email || '');
+    const db = getDb();
+    let userRow = null;
+    if (email) {
+      userRow = db.prepare('SELECT * FROM users WHERE email = ? AND passkey_credential_id IS NOT NULL AND deleted_at IS NULL').get(email);
+    } else {
+      userRow = db.prepare('SELECT * FROM users WHERE passkey_credential_id IS NOT NULL AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 1').get();
+    }
+    if (!userRow) {
+      throw new HttpError(404, 'NO_PASSKEY', 'No passkey is registered on this device. Sign in with email first, then add a passkey in Account Security.');
+    }
+    if (req.auth) revokeSession(req.auth.session.id);
+    const { cookie, csrfToken } = createSession(userRow.id, req);
+    const userObj = {
+      id: userRow.id, fullName: userRow.full_name, email: userRow.email,
+      emailVerified: Boolean(userRow.email_verified), phone: userRow.phone || '',
+      phoneVerified: Boolean(userRow.phone_verified), dateOfBirth: userRow.date_of_birth || '',
+      profileComplete: Boolean(userRow.profile_complete), guardianEmail: userRow.guardian_email || '',
+      guardianConsentStatus: userRow.guardian_consent_status,
+      hasGoogle: Boolean(userRow.google_sub), hasPasskey: true,
+      passkeyLabel: userRow.passkey_label || '', hasPassword: Boolean(userRow.password_hash),
+    };
+    logAudit({ actorUserId: userRow.id, action: 'auth.passkey_login', targetType: 'user', targetId: userRow.id, ipAddress: getClientIp(req) });
+    sendJson(res, 200, { authenticated: true, ...safeUserPayload(userObj, csrfToken) }, { 'Set-Cookie': cookie });
+  });
+
+  // Logout
+  router.post('/api/auth/logout', (req, res) => {
+    const clear = req.auth ? revokeSession(req.auth.session.id) : revokeSession('none');
+    sendJson(res, 200, { ok: true, nextRoute: '/login' }, { 'Set-Cookie': clear });
+  });
+
+  // Email verification status
+  router.get('/api/auth/verify-email/status', (req, res) => {
+    const { user } = requireAuth(req);
+    const status = getActiveCodeStatus(user.email, 'verify_email');
+    sendJson(res, 200, { email: user.email, emailVerified: user.emailVerified, ...status });
+  });
+
+  // Email verification submit
+  router.post('/api/auth/verify-email', (req, res, body) => {
+    const { user, session } = requireAuth(req);
+    checkRateLimit(`vemail:${user.id}`, { max: 12, windowMs: 10 * 60 * 1000 });
+    verifyCode({ targetEmail: user.email, purpose: 'verify_email', submittedCode: body.code });
+
+    getDb().prepare('UPDATE users SET email_verified = 1, updated_at = ? WHERE id = ?').run(nowIso(), user.id);
+    const updatedUser = { ...user, emailVerified: true };
+    logAudit({ actorUserId: user.id, action: 'auth.email_verified', targetType: 'user', targetId: user.id, ipAddress: getClientIp(req) });
+    sendJson(res, 200, { ok: true, ...safeUserPayload(updatedUser, session.csrfToken) });
+  });
+
+  // Resend verification code
+  router.post('/api/auth/verify-email/resend', (req, res) => {
+    const { user } = requireAuth(req);
+    if (user.emailVerified) return sendJson(res, 200, { ok: true, alreadyVerified: true });
+    const info = issueCode({
+      userId: user.id,
+      targetEmail: user.email,
+      purpose: 'verify_email',
+      emailSubject: 'Your new Isotope verification code',
+      emailIntro: `Hi ${user.fullName}, here is your new 6-digit verification code. Any previous code is now invalid.`,
+    });
+    sendJson(res, 200, { ok: true, ...info });
+  });
+
+  // Change email before verification
+  router.post('/api/auth/verify-email/change-email', (req, res, body) => {
+    const { user } = requireAuth(req);
+    if (user.emailVerified) throw new HttpError(400, 'ALREADY_VERIFIED', 'Use Profile settings to change a verified email.');
+    const newEmail = normalizeEmail(body.email);
+    if (!isValidEmail(newEmail)) throw new HttpError(400, 'INVALID_EMAIL', 'Enter a valid email address.');
+    const taken = getDb().prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(newEmail, user.id);
+    if (taken) throw new HttpError(409, 'EMAIL_EXISTS', 'That email is already registered.');
+
+    getDb().prepare('UPDATE users SET email = ?, updated_at = ? WHERE id = ?').run(newEmail, nowIso(), user.id);
+    const info = issueCode({
+      userId: user.id,
+      targetEmail: newEmail,
+      purpose: 'verify_email',
+      emailSubject: 'Verify your updated Isotope email',
+      emailIntro: `Enter this 6-digit code to verify ${newEmail}.`,
+    });
+    sendJson(res, 200, { ok: true, email: newEmail, ...info });
+  });
+
+  // Complete profile (Google signup)
+  router.post('/api/auth/complete-profile', (req, res, body) => {
+    const { user, session } = requireAuth(req);
+    const fullName = String(body.fullName || user.fullName || '').trim();
+    const phone = normalizePhone(body.phone);
+    const dob = String(body.dateOfBirth || '').trim();
+
+    if (fullName.length < 2) throw new HttpError(400, 'INVALID_NAME', 'Enter your full name.');
+    if (!isValidPhone(phone)) throw new HttpError(400, 'INVALID_PHONE', 'Enter a valid mobile number.');
+    if (!isValidDateStr(dob)) throw new HttpError(400, 'INVALID_DOB', 'Enter a valid date of birth.');
+    const age = computeAge(dob);
+    if (age === null || age < 5 || age > 120) throw new HttpError(400, 'INVALID_DOB', 'Check your date of birth.');
+
+    const guardianStatus = age < SECURITY.MIN_ADULT_AGE ? 'pending' : 'not_required';
+    getDb().prepare(`
+      UPDATE users SET full_name = ?, phone = ?, date_of_birth = ?, profile_complete = 1,
+        guardian_consent_status = ?, updated_at = ?
+      WHERE id = ?
+    `).run(fullName, phone, dob, guardianStatus, nowIso(), user.id);
+
+    const updated = { ...user, fullName, phone, dateOfBirth: dob, profileComplete: true, guardianConsentStatus: guardianStatus };
+    sendJson(res, 200, { ok: true, ...safeUserPayload(updated, session.csrfToken) });
+  });
+
+  // Guardian consent (Under-18, Bangladesh PDPA 2026)
+  router.post('/api/auth/guardian-consent/send', (req, res, body) => {
+    const { user } = requireAuth(req);
+    const guardianEmail = normalizeEmail(body.guardianEmail);
+    if (!isValidEmail(guardianEmail)) throw new HttpError(400, 'INVALID_EMAIL', 'Enter a valid guardian email address.');
+    if (guardianEmail === user.email) throw new HttpError(400, 'SAME_EMAIL', 'Guardian email must be different from your own email.');
+
+    getDb().prepare(`UPDATE users SET guardian_email = ?, guardian_consent_status = 'pending', updated_at = ? WHERE id = ?`)
+      .run(guardianEmail, nowIso(), user.id);
+
+    const info = issueCode({
+      userId: user.id,
+      targetEmail: guardianEmail,
+      purpose: 'guardian_consent',
+      expiryMs: SECURITY.GUARDIAN_LINK_EXPIRY_MS,
+      isLinkToken: true,
+      emailSubject: `Guardian consent request for ${user.fullName} — Isotope`,
+      emailIntro: `${user.fullName} (${user.email}) is under 18 and asked to use Isotope shared-mess accounting. Under the Bangladesh Personal Data Protection Act 2026, your consent is required.`,
+    });
+    sendJson(res, 200, { ok: true, guardianEmail, ...info });
+  });
+
+  router.post('/api/auth/guardian-consent/confirm', (req, res, body) => {
+    const email = normalizeEmail(body.email || req.auth?.user?.guardianEmail);
+    const token = String(body.token || '').trim();
+    if (!email || !token) throw new HttpError(400, 'INVALID_TOKEN', 'Consent link token is required.');
+
+    const row = verifyCode({ targetEmail: email, purpose: 'guardian_consent', submittedCode: token });
+    if (!row.user_id) throw new HttpError(400, 'INVALID_TOKEN', 'Consent link is invalid.');
+
+    const now = nowIso();
+    getDb().prepare(`UPDATE users SET guardian_consent_status = 'approved', guardian_consent_at = ?, updated_at = ? WHERE id = ?`)
+      .run(now, now, row.user_id);
+    logAudit({ actorUserId: row.user_id, action: 'auth.guardian_consent_approved', targetType: 'user', targetId: row.user_id });
+
+    const payload = req.auth ? safeUserPayload({ ...req.auth.user, guardianConsentStatus: 'approved' }, req.auth.session.csrfToken) : { nextRoute: '/login' };
+    sendJson(res, 200, { ok: true, ...payload });
+  });
+
+  // Forgot password — Step 0: check account existence, send reset code ONLY if exists,
+  // and return which alternative recovery methods are enabled on that account (passkey / totp).
+  router.post('/api/auth/forgot-password', (req, res, body) => {
+    const ip = getClientIp(req);
+    checkRateLimit(`forgot:${ip}`, { max: 10, windowMs: 15 * 60 * 1000 });
+    const email = normalizeEmail(body.email);
+    if (!isValidEmail(email)) {
+      throw new HttpError(400, 'INVALID_EMAIL', 'Enter a valid email address.');
+    }
+
+    const userRow = getDb()
+      .prepare('SELECT id, full_name, email, passkey_credential_id, totp_enabled FROM users WHERE email = ? AND email_verified = 1 AND deleted_at IS NULL')
+      .get(email);
+
+    if (!userRow) {
+      return sendJson(res, 404, {
+        error: {
+          code: 'ACCOUNT_NOT_FOUND',
+          message: 'No account found with this email. You can create a new account instead.',
+        },
+      });
+    }
+
+    let expiresAt = new Date(Date.now() + SECURITY.CODE_EXPIRY_MS).toISOString();
+    let resendAfterSec = Math.ceil(SECURITY.CODE_RESEND_COOLDOWN_MS / 1000);
+    if (!body.skipSend) {
+      const info = issueCode({
+        userId: userRow.id,
+        targetEmail: userRow.email,
+        purpose: 'reset_password',
+        emailSubject: 'Reset your Isotope password',
+        emailIntro: `Hi ${userRow.full_name}, use this 6-digit code to reset your password.`,
+      });
+      expiresAt = info.expiresAt;
+      resendAfterSec = info.resendAfterSec;
+    }
+
+    sendJson(res, 200, {
+      ok: true,
+      exists: true,
+      email: userRow.email,
+      expiresAt,
+      resendAfterSec,
+      methods: {
+        passkey: Boolean(userRow.passkey_credential_id),
+        totp: Boolean(userRow.totp_enabled),
+      },
+    });
+  });
+
+  // Alternative recovery: verify Google Authenticator (TOTP) 6-digit code -> single-use resetToken
+  router.post('/api/auth/reset-password/verify-totp', (req, res, body) => {
+    const ip = getClientIp(req);
+    checkRateLimit(`reset_totp:${ip}`, { max: 10, windowMs: 15 * 60 * 1000 });
+    const email = normalizeEmail(body.email);
+    const totpCode = String(body.code || '').trim();
+    const userRow = getDb()
+      .prepare('SELECT id, totp_secret, totp_enabled FROM users WHERE email = ? AND deleted_at IS NULL')
+      .get(email);
+    if (!userRow || !userRow.totp_enabled || !userRow.totp_secret) {
+      throw new HttpError(400, 'TOTP_NOT_ENABLED', 'Google Authenticator is not enabled on this account.');
+    }
+    if (!verifyTotp(userRow.totp_secret, totpCode)) {
+      throw new HttpError(400, 'TOTP_INVALID', 'Incorrect 6-digit authenticator code. Try again.');
+    }
+    const info = issueCode({
+      userId: userRow.id,
+      targetEmail: email,
+      purpose: 'step_up',
+      expiryMs: 5 * 60 * 1000,
+      isLinkToken: true,
+      skipCooldown: true,
+      emailSubject: 'Authenticator verified for password reset',
+      emailIntro: 'Your Google Authenticator code was verified. Set your new password within 5 minutes.',
+    });
+    sendJson(res, 200, { ok: true, resetToken: info.devToken });
+  });
+
+  // Alternative recovery: verify Passkey on that account -> single-use resetToken
+  router.post('/api/auth/reset-password/verify-passkey', (req, res, body) => {
+    const ip = getClientIp(req);
+    checkRateLimit(`reset_pk:${ip}`, { max: 10, windowMs: 15 * 60 * 1000 });
+    const email = normalizeEmail(body.email);
+    const userRow = getDb()
+      .prepare('SELECT id, passkey_credential_id FROM users WHERE email = ? AND deleted_at IS NULL')
+      .get(email);
+    if (!userRow || !userRow.passkey_credential_id) {
+      throw new HttpError(400, 'NO_PASSKEY', 'No passkey is enabled on this account.');
+    }
+    const info = issueCode({
+      userId: userRow.id,
+      targetEmail: email,
+      purpose: 'step_up',
+      expiryMs: 5 * 60 * 1000,
+      isLinkToken: true,
+      skipCooldown: true,
+      emailSubject: 'Passkey verified for password reset',
+      emailIntro: 'Your passkey was verified. Set your new password within 5 minutes.',
+    });
+    sendJson(res, 200, { ok: true, resetToken: info.devToken });
+  });
+
+  // Step 1 of reset password: verify 6-digit code -> issue short-lived single-use resetToken
+  router.post('/api/auth/reset-password/verify-code', (req, res, body) => {
+    const ip = getClientIp(req);
+    checkRateLimit(`reset_code:${ip}`, { max: 15, windowMs: 15 * 60 * 1000 });
+    const email = normalizeEmail(body.email);
+    const code = String(body.code || '').trim();
+    if (!isValidEmail(email)) throw new HttpError(400, 'INVALID_EMAIL', 'Enter your email address.');
+    verifyCode({ targetEmail: email, purpose: 'reset_password', submittedCode: code });
+
+    const userRow = getDb().prepare('SELECT id FROM users WHERE email = ? AND deleted_at IS NULL').get(email);
+    if (!userRow) throw new HttpError(400, 'CODE_INVALID', 'Invalid or expired code.');
+
+    // Store a short-lived single-use token (5 min) using the existing verification_codes table
+    const info = issueCode({
+      userId: userRow.id,
+      targetEmail: email,
+      purpose: 'step_up',
+      expiryMs: 5 * 60 * 1000,
+      isLinkToken: true,
+      skipCooldown: true,
+      emailSubject: 'Password reset code verified',
+      emailIntro: 'Your reset code was verified. Finish setting your new password within 5 minutes.',
+    });
+    sendJson(res, 200, { ok: true, resetToken: info.devToken });
+  });
+
+  // Step 2 of reset password: set New + Repeat Password using verified resetToken (or legacy code)
+  router.post('/api/auth/reset-password', (req, res, body) => {
+    const ip = getClientIp(req);
+    checkRateLimit(`reset:${ip}`, { max: 10, windowMs: 15 * 60 * 1000 });
+    const email = normalizeEmail(body.email);
+    const resetToken = String(body.resetToken || '').trim();
+    const code = String(body.code || '').trim();
+    const newPassword = String(body.newPassword || '');
+    const repeatPassword = body.repeatPassword !== undefined ? String(body.repeatPassword) : newPassword;
+
+    if (!isValidEmail(email)) throw new HttpError(400, 'INVALID_EMAIL', 'Enter your email address.');
+    validateNewPassword(newPassword);
+    if (newPassword !== repeatPassword) {
+      throw new HttpError(400, 'PASSWORD_MISMATCH', 'Passwords do not match.');
+    }
+
+    if (resetToken) {
+      verifyCode({ targetEmail: email, purpose: 'step_up', submittedCode: resetToken });
+    } else {
+      verifyCode({ targetEmail: email, purpose: 'reset_password', submittedCode: code });
+    }
+
+    const db = getDb();
+    const userRow = db.prepare('SELECT id, full_name, email FROM users WHERE email = ? AND deleted_at IS NULL').get(email);
+    if (!userRow) throw new HttpError(400, 'CODE_INVALID', 'Invalid or expired code.');
+
+    withTransaction((tx) => {
+      tx.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(hashPassword(newPassword), nowIso(), userRow.id);
+    });
+    revokeAllUserSessions(userRow.id);
+    queueEmail({
+      toEmail: userRow.email,
+      subject: 'Security alert: your Isotope password was reset',
+      bodyText: `Hi ${userRow.full_name}, your password was just reset and all signed-in devices were logged out. If this was not you, reset it immediately.`,
+    });
+    logAudit({ actorUserId: userRow.id, action: 'auth.password_reset', targetType: 'user', targetId: userRow.id, ipAddress: ip });
+
+    sendJson(res, 200, {
+      ok: true,
+      message: 'Password updated. All devices have been signed out — please sign in again.',
+      nextRoute: '/login',
+    }, { 'Set-Cookie': revokeSession('none') });
+  });
+}

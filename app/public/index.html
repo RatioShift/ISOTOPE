@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#141F2C">
+  <title>Isotope — One mess, four kinds of money</title>
+  <link rel="icon" href="/assets/favicon-16.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/css/fonts.css">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div id="root"></div>
+  <div id="toast" hidden role="status" aria-live="polite">
+    <span id="toast-msg"></span>
+    <button type="button" id="toast-action" class="iso-btn iso-btn--quiet iso-act" hidden></button>
+  </div>
+  <dialog class="iso-sheet" id="global-sheet" aria-modal="true"></dialog>
+  <dialog id="global-dialog" aria-modal="true"></dialog>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

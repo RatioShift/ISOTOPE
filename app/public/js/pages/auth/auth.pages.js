@@ -1,0 +1,846 @@
+/* Auth & Onboarding pages (Page tree sections 0 & 1) */
+import { api, state, refreshSession } from '../../core/api.js';
+import { navigate } from '../../core/router.js';
+import { icon } from '../../ui/icons.js';
+import { esc, formatCountdown } from '../../ui/format.js';
+import {
+  authLayout, isotopeHeroAuthLayout, googleLogoSvg, splitPasswordField,
+  passwordField, noticeBox, bindGlobalUiHelpers, showToast,
+} from '../../ui/components.js';
+import { t } from '../../ui/i18n.js';
+
+const root = () => document.getElementById('root');
+
+/* DRY reusable OTP countdown & resend cooldown controller */
+function startOtpCountdown({ expiryEl, resendBtn, expiresAt, resendSec }) {
+  let expiresMs = expiresAt ? new Date(expiresAt).getTime() : Date.now() + 3 * 60 * 1000;
+  let resendLeft = resendSec || 0;
+  const tick = () => {
+    const remaining = expiresMs - Date.now();
+    if (remaining > 0) {
+      expiryEl.textContent = formatCountdown(remaining);
+      expiryEl.classList.toggle('is-urgent', remaining <= 30000);
+    } else {
+      expiryEl.textContent = '00:00';
+      expiryEl.classList.add('is-urgent');
+    }
+    if (resendLeft > 0) {
+      resendBtn.disabled = true;
+      resendBtn.textContent = `${t('resend_code')} (${resendLeft}s)`;
+      resendLeft -= 1;
+    } else {
+      resendBtn.disabled = false;
+      resendBtn.textContent = t('resend_code');
+    }
+  };
+  tick();
+  const timer = setInterval(tick, 1000);
+  return {
+    reset(newExpiresAt, newResendSec) {
+      expiresMs = new Date(newExpiresAt).getTime();
+      resendLeft = newResendSec || 60;
+      tick();
+    },
+    stop() { clearInterval(timer); },
+  };
+}
+
+const TERMS_FOOTER = `By continuing, you agree to Isotope's <a href="/terms" data-link>Terms</a> and <a href="/privacy" data-link>Privacy Policy</a>.`;
+
+/* === /login === */
+export function renderLogin() {
+  state.signupDraft = null;
+  state._keepSignupDraft = false;
+  root().innerHTML = isotopeHeroAuthLayout({
+    title: t('welcome_back'),
+    subtitle: t('login_sub'),
+    body: `
+      <div class="stack-sm">
+        <button type="button" id="btn-google" class="iso-btn iso-btn--google iso-btn--block iso-act">
+          ${googleLogoSvg()}<span>${t('sign_in_google')}</span>
+        </button>
+      </div>
+      <div class="auth-or">${t('or')}</div>
+      <div id="login-err"></div>
+      <form id="login-form" class="stack-sm" novalidate style="gap:var(--space-3);">
+        <div class="field-group">
+          <label for="login-id" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">${t('email_or_phone')}</label>
+          <input class="iso-field" id="login-id" name="identifier" type="text" autocomplete="username" placeholder="${t('email_or_phone')}" required>
+        </div>
+        ${splitPasswordField({ id: 'login-pw', name: 'password', label: t('password'), placeholder: t('password'), autocomplete: 'current-password' })}
+        <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act" style="margin-top:var(--space-2);">${t('sign_in')}</button>
+      </form>
+      <div class="auth-links">
+        <p><a href="/forgot-password" data-link>${t('request_new_pw')}</a></p>
+        <p>${t('new_here')} <a href="/signup" data-link>${t('create_account_link')}</a></p>
+      </div>
+    `,
+    afterCard: `
+      <details class="demo-drawer">
+        <summary><span>Demo accounts (quick fill)</span>${icon('chevron-right', 'icon-xs')}</summary>
+        <div class="demo-drawer__body row-wrap">
+          <button type="button" class="iso-chip iso-act" data-demo="you@isotope.local|my mess password 2026">Member (You)</button>
+          <button type="button" class="iso-chip iso-act" data-demo="sajid@isotope.local|green house manager 2026">Manager (Sajid)</button>
+          <button type="button" class="iso-chip iso-act" data-demo="new@isotope.local|new member account 2026">No mess (Hub)</button>
+        </div>
+      </details>
+    `,
+  });
+  bindGlobalUiHelpers();
+
+  const errBox = document.getElementById('login-err');
+  document.querySelectorAll('[data-demo]').forEach((btn) => {
+    btn.onclick = () => {
+      const [id, pw] = btn.dataset.demo.split('|');
+      document.getElementById('login-id').value = id;
+      document.getElementById('login-pw').value = pw;
+      errBox.innerHTML = '';
+    };
+  });
+
+  document.getElementById('login-form').onsubmit = async (e) => {
+    e.preventDefault();
+    errBox.innerHTML = '';
+    const identifier = document.getElementById('login-id').value.trim();
+    const password = document.getElementById('login-pw').value;
+    try {
+      const res = await api('/api/auth/login', { method: 'POST', body: { identifier, password } });
+      state.user = res.user; state.csrfToken = res.csrfToken; state.membership = res.membership;
+      navigate(res.nextRoute, { replace: true });
+    } catch (err) {
+      // UX rule: never wipe entered fields on error
+      errBox.innerHTML = noticeBox('danger', err.message);
+    }
+  };
+
+  document.getElementById('btn-google').onclick = async () => {
+    errBox.innerHTML = '';
+    const email = prompt('Demo Google account email (use a new email to see /complete-profile):', 'google.new@isotope.local');
+    if (!email) return;
+    try {
+      const res = await api('/api/auth/google', { method: 'POST', body: { email, fullName: email.split('@')[0].replace(/[._]/g, ' ') } });
+      state.user = res.user; state.csrfToken = res.csrfToken; state.membership = res.membership;
+      navigate(res.nextRoute, { replace: true });
+    } catch (err) {
+      errBox.innerHTML = noticeBox('danger', err.message);
+    }
+  };
+}
+
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+function authStepBar(activeStep = 1) {
+  const step = (n, label) => {
+    const cls = n < activeStep ? 'is-done' : n === activeStep ? 'is-active' : '';
+    const dot = n < activeStep ? icon('check', 'icon-xs') : n;
+    return `<span class="auth-step ${cls}"><span class="auth-step__dot">${dot}</span><span>${label}</span></span>`;
+  };
+  return `<div class="auth-steps" aria-label="Signup progress">
+    ${step(1, 'Account')}
+    <span class="auth-step__line ${activeStep > 1 ? 'is-done' : ''}" aria-hidden="true"></span>
+    ${step(2, 'Verify')}
+  </div>`;
+}
+
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function buildDobPicker(selectedDob = '') {
+  const [sy = '', sm = '', sd = ''] = (selectedDob || '').split('-');
+  const mIdx = Number(sm) - 1;
+  const monthBadge = (mIdx >= 0 && mIdx < 12) ? MONTHS_SHORT[mIdx] : '';
+  const currentYear = new Date().getFullYear();
+  const years = Array.from({ length: 90 }, (_, i) => currentYear - 5 - i);
+  const days = Array.from({ length: 31 }, (_, i) => i + 1);
+
+  return `<div class="field-group">
+    <label class="field-label" for="su-dob-day" style="padding-left:2px;">Date of birth</label>
+    <div class="dob-composite" id="dob-composite">
+      <div class="dob-field-wrap">
+        <input class="iso-field text-center num" id="su-dob-day" type="text" inputmode="numeric" maxlength="2" placeholder="DD" value="${esc(sd)}" autocomplete="off" aria-label="Day" required>
+        <div class="dob-popover" id="dob-pop-d" hidden role="listbox" aria-label="Day list">
+          ${days.map((d) => `<button type="button" class="dob-pop-item num" data-val="${String(d).padStart(2, '0')}" aria-selected="${Number(sd) === d}">${String(d).padStart(2, '0')}</button>`).join('')}
+        </div>
+      </div>
+      <div class="dob-field-wrap">
+        <div class="dob-mm-wrap">
+          <input class="iso-field num" id="su-dob-month" type="text" inputmode="numeric" maxlength="2" placeholder="MM" value="${esc(sm)}" autocomplete="off" aria-label="Month (1–12)" required>
+          <span class="dob-mm-badge" id="su-dob-mbadge" ${monthBadge ? '' : 'hidden'}>${esc(monthBadge)}</span>
+        </div>
+        <div class="dob-popover dob-popover--wide" id="dob-pop-m" hidden role="listbox" aria-label="Month list">
+          ${MONTHS.map((m, idx) => `<button type="button" class="dob-pop-item" data-val="${String(idx + 1).padStart(2, '0')}" aria-selected="${Number(sm) === idx + 1}">${String(idx + 1).padStart(2, '0')} · ${m}</button>`).join('')}
+        </div>
+      </div>
+      <div class="dob-field-wrap">
+        <input class="iso-field text-center num" id="su-dob-year" type="text" inputmode="numeric" maxlength="4" placeholder="YYYY" value="${esc(sy)}" autocomplete="off" aria-label="Year" required>
+        <div class="dob-popover" id="dob-pop-y" hidden role="listbox" aria-label="Year list">
+          ${years.map((y) => `<button type="button" class="dob-pop-item num" data-val="${y}" aria-selected="${Number(sy) === y}">${y}</button>`).join('')}
+        </div>
+      </div>
+    </div>
+    <span class="field-help">Type DD / MM (e.g. 4 → April) / YYYY, or scroll above.</span>
+  </div>`;
+}
+
+function bindDobPicker() {
+  const wrap = document.getElementById('dob-composite');
+  const dayEl = document.getElementById('su-dob-day');
+  const monEl = document.getElementById('su-dob-month');
+  const yrEl = document.getElementById('su-dob-year');
+  const badgeEl = document.getElementById('su-dob-mbadge');
+  const popD = document.getElementById('dob-pop-d');
+  const popM = document.getElementById('dob-pop-m');
+  const popY = document.getElementById('dob-pop-y');
+  const allPops = [popD, popM, popY];
+
+  const closeAll = () => allPops.forEach((p) => { p.hidden = true; });
+  const showPop = (pop) => {
+    allPops.forEach((p) => { p.hidden = p !== pop; });
+  };
+
+  const scrollToMatch = (pop, targetVal) => {
+    let matched = null;
+    pop.querySelectorAll('.dob-pop-item').forEach((btn) => {
+      const hit = targetVal !== '' && btn.dataset.val === targetVal;
+      btn.setAttribute('aria-selected', String(hit));
+      if (hit) matched = btn;
+    });
+    if (matched) matched.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
+
+  const updateMonthBadge = () => {
+    const n = Number(monEl.value);
+    if (n >= 1 && n <= 12 && monEl.value.trim() !== '') {
+      badgeEl.textContent = MONTHS_SHORT[n - 1];
+      badgeEl.hidden = false;
+    } else {
+      badgeEl.hidden = true;
+    }
+  };
+
+  // Focus opens floating popover above that specific box
+  dayEl.onfocus = () => {
+    showPop(popD);
+    if (dayEl.value) scrollToMatch(popD, dayEl.value.padStart(2, '0'));
+  };
+  monEl.onfocus = () => {
+    showPop(popM);
+    if (monEl.value) scrollToMatch(popM, monEl.value.padStart(2, '0'));
+  };
+  yrEl.onfocus = () => {
+    showPop(popY);
+    if (yrEl.value.length === 4) scrollToMatch(popY, yrEl.value);
+  };
+
+  // Typing auto-scrolls the floating list immediately
+  dayEl.oninput = () => {
+    dayEl.value = dayEl.value.replace(/\D/g, '').slice(0, 2);
+    showPop(popD);
+    const n = Number(dayEl.value);
+    if (n >= 1 && n <= 31) scrollToMatch(popD, String(n).padStart(2, '0'));
+  };
+  monEl.oninput = () => {
+    monEl.value = monEl.value.replace(/\D/g, '').slice(0, 2);
+    updateMonthBadge();
+    showPop(popM);
+    const n = Number(monEl.value);
+    if (n >= 1 && n <= 12) scrollToMatch(popM, String(n).padStart(2, '0'));
+  };
+  monEl.onblur = () => {
+    const n = Number(monEl.value);
+    if (n >= 1 && n <= 12) {
+      monEl.value = String(n).padStart(2, '0');
+      updateMonthBadge();
+    }
+  };
+  yrEl.oninput = () => {
+    yrEl.value = yrEl.value.replace(/\D/g, '').slice(0, 4);
+    showPop(popY);
+    if (yrEl.value.length === 4) {
+      scrollToMatch(popY, yrEl.value);
+    } else if (yrEl.value.length >= 2) {
+      const approx = [...popY.querySelectorAll('.dob-pop-item')].find((b) => b.dataset.val.startsWith(yrEl.value));
+      if (approx) approx.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  };
+
+  // Clicking an option inside any floating popover fills & advances cleanly
+  popD.onclick = (e) => {
+    const btn = e.target.closest('.dob-pop-item');
+    if (!btn) return;
+    dayEl.value = btn.dataset.val;
+    scrollToMatch(popD, btn.dataset.val);
+    closeAll();
+    monEl.focus();
+  };
+  popM.onclick = (e) => {
+    const btn = e.target.closest('.dob-pop-item');
+    if (!btn) return;
+    monEl.value = btn.dataset.val;
+    updateMonthBadge();
+    scrollToMatch(popM, btn.dataset.val);
+    closeAll();
+    yrEl.focus();
+  };
+  popY.onclick = (e) => {
+    const btn = e.target.closest('.dob-pop-item');
+    if (!btn) return;
+    yrEl.value = btn.dataset.val;
+    scrollToMatch(popY, btn.dataset.val);
+    closeAll();
+  };
+
+  // Close popovers when clicking outside the composite DOB widget
+  const onDocClick = (e) => {
+    if (!wrap || !wrap.contains(e.target)) closeAll();
+  };
+  document.addEventListener('pointerdown', onDocClick);
+
+  return () => document.removeEventListener('pointerdown', onDocClick);
+}
+
+/* === /signup === */
+export function renderSignup() {
+  // Only preserve draft when returning intentionally from /verify-email ("Change email")
+  const draft = state._keepSignupDraft ? (state.signupDraft || {}) : {};
+  state._keepSignupDraft = false;
+  if (!Object.keys(draft).length) state.signupDraft = null;
+
+  root().innerHTML = isotopeHeroAuthLayout({
+    title: 'Create an account',
+    subtitle: 'Shared bills and meals, kept clear',
+    backHref: '/login',
+    body: `
+      ${authStepBar(1)}
+      <div id="signup-err"></div>
+      <form id="signup-form" class="stack-sm" novalidate style="gap:var(--space-3);">
+        <div class="grid-two" style="gap:var(--space-2);">
+          <div class="field-group">
+            <label for="su-name" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">Full name</label>
+            <input class="iso-field" id="su-name" name="fullName" type="text" autocomplete="name" placeholder="Full name" value="${esc(draft.fullName || '')}" required>
+          </div>
+          <div class="field-group">
+            <label for="su-phone" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">Mobile number</label>
+            <input class="iso-field" id="su-phone" name="phone" type="tel" inputmode="tel" placeholder="Mobile" value="${esc(draft.phone || '')}" required>
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="su-email" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">Email address</label>
+          <input class="iso-field" id="su-email" name="email" type="email" autocomplete="email" placeholder="Email" value="${esc(draft.email || '')}" required>
+        </div>
+        ${splitPasswordField({
+          id: 'su-pw',
+          name: 'password',
+          label: 'Password (8+ mixed chars)',
+          autocomplete: 'new-password',
+          placeholder: 'Password (8+ chars, e.g. Dhaka@26)',
+        })}
+        ${buildDobPicker(draft.dateOfBirth || '')}
+        <div class="terms-row">
+          <input type="checkbox" id="su-terms" ${draft.acceptedTerms ? 'checked' : ''} required aria-label="Agree to Terms and Privacy Policy">
+          <span class="t-caption secondary">I agree to the <a href="/terms" data-link style="text-decoration:underline;">Terms</a> and <a href="/privacy" data-link style="text-decoration:underline;">Privacy Policy</a>.</span>
+        </div>
+        <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act">Create account</button>
+      </form>
+      <div class="auth-links">
+        <p>Have an account? <a href="/login" data-link>Log in here</a></p>
+      </div>
+    `,
+  });
+  bindGlobalUiHelpers();
+  const cleanupDob = bindDobPicker();
+
+  const errBox = document.getElementById('signup-err');
+  document.getElementById('signup-form').onsubmit = async (e) => {
+    e.preventDefault();
+    errBox.innerHTML = '';
+    const d = document.getElementById('su-dob-day').value.trim().padStart(2, '0');
+    const m = document.getElementById('su-dob-month').value.trim().padStart(2, '0');
+    const y = document.getElementById('su-dob-year').value.trim();
+    const dateOfBirth = (y.length === 4 && Number(m) >= 1 && Number(m) <= 12 && Number(d) >= 1 && Number(d) <= 31)
+      ? `${y}-${m}-${d}` : '';
+    const body = {
+      fullName: document.getElementById('su-name').value.trim(),
+      phone: document.getElementById('su-phone').value.trim(),
+      email: document.getElementById('su-email').value.trim(),
+      password: document.getElementById('su-pw').value,
+      dateOfBirth,
+      acceptedTerms: document.getElementById('su-terms').checked,
+    };
+    state.signupDraft = {
+      fullName: body.fullName,
+      phone: body.phone,
+      email: body.email,
+      dateOfBirth: body.dateOfBirth,
+      acceptedTerms: body.acceptedTerms,
+    };
+    try {
+      const res = await api('/api/auth/signup', { method: 'POST', body });
+      state.user = res.user; state.csrfToken = res.csrfToken;
+      showToast('6-digit code sent to your email.');
+      navigate('/verify-email', { replace: true });
+    } catch (err) {
+      errBox.innerHTML = noticeBox('danger', err.message);
+    }
+  };
+  return cleanupDob;
+}
+
+/* === /verify-email === */
+export async function renderVerifyEmail() {
+  if (!state.user) return navigate('/login', { replace: true });
+  let status = { email: state.user.email, hasActive: false, expiresAt: null, resendInSec: 0 };
+  try { status = await api('/api/auth/verify-email/status'); } catch { /* ignore */ }
+
+  root().innerHTML = isotopeHeroAuthLayout({
+    title: 'Verify your email',
+    subtitle: status.email,
+    backHref: '/signup',
+    body: `
+      ${authStepBar(2)}
+      <p class="t-caption secondary text-center">Enter the 6-digit code we sent to your email. Check spam if it arrives late.</p>
+      <div class="otp-timer-row">
+        <span class="otp-timer" id="ve-expiry">03:00</span>
+      </div>
+      <div id="ve-msg"></div>
+      <form id="ve-form" class="stack-sm" style="gap:var(--space-3);">
+        <div class="field-group">
+          <label for="ve-code" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">6-digit code</label>
+          <input class="iso-field t-kpi text-center num" id="ve-code" type="text" inputmode="numeric" maxlength="6" placeholder="000000" required>
+        </div>
+        <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act">Verify email</button>
+      </form>
+      <div class="row-between">
+        <button type="button" id="ve-resend" class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.75rem;">Resend code</button>
+        <button type="button" id="ve-change-email" class="iso-btn iso-btn--quiet iso-act">Change email</button>
+      </div>
+      <div class="auth-links">
+        <p><button type="button" id="ve-back-signup" class="iso-btn iso-btn--quiet iso-act" style="min-height:auto;padding:0;">Back to sign up</button></p>
+      </div>
+    `,
+  });
+  bindGlobalUiHelpers();
+
+  const countdown = startOtpCountdown({
+    expiryEl: document.getElementById('ve-expiry'),
+    resendBtn: document.getElementById('ve-resend'),
+    expiresAt: status.expiresAt,
+    resendSec: status.resendInSec,
+  });
+  const msgBox = document.getElementById('ve-msg');
+
+  document.getElementById('ve-form').onsubmit = async (e) => {
+    e.preventDefault();
+    msgBox.innerHTML = '';
+    try {
+      const res = await api('/api/auth/verify-email', { method: 'POST', body: { code: document.getElementById('ve-code').value.trim() } });
+      state.user = res.user; state.csrfToken = res.csrfToken; state.signupDraft = null; state._keepSignupDraft = false;
+      showToast('Email verified!');
+      navigate(res.nextRoute, { replace: true });
+    } catch (err) {
+      msgBox.innerHTML = noticeBox('danger', err.message);
+    }
+  };
+
+  document.getElementById('ve-resend').onclick = async () => {
+    msgBox.innerHTML = '';
+    try {
+      const res = await api('/api/auth/verify-email/resend', { method: 'POST' });
+      countdown.reset(res.expiresAt, res.resendAfterSec);
+      msgBox.innerHTML = noticeBox('success', 'New code sent. Check your inbox or spam folder.');
+    } catch (err) {
+      msgBox.innerHTML = noticeBox('warning', err.message);
+    }
+  };
+
+  const goBackWithDraft = () => {
+    state.signupDraft = {
+      ...(state.signupDraft || {}),
+      fullName: state.user?.fullName || state.signupDraft?.fullName || '',
+      phone: state.user?.phone || state.signupDraft?.phone || '',
+      email: state.user?.email || state.signupDraft?.email || '',
+      dateOfBirth: state.user?.dateOfBirth || state.signupDraft?.dateOfBirth || '',
+      acceptedTerms: true,
+    };
+    state._keepSignupDraft = true;
+    navigate('/signup');
+  };
+  document.getElementById('ve-change-email').onclick = goBackWithDraft;
+  document.getElementById('ve-back-signup').onclick = goBackWithDraft;
+
+  return () => countdown.stop();
+}
+
+/* === /complete-profile (Google signup) === */
+export function renderCompleteProfile() {
+  if (!state.user) return navigate('/login', { replace: true });
+  root().innerHTML = authLayout({
+    title: 'Complete your profile',
+    subtitle: 'Google did not share your mobile number or date of birth. We need these to finish setup.',
+    body: `
+      <div class="iso-card auth-card">
+        <div id="cp-err"></div>
+        <form id="cp-form" class="stack">
+          <div class="field-group">
+            <label class="field-label" for="cp-name">Full name</label>
+            <input class="iso-field" id="cp-name" value="${esc(state.user.fullName)}" required>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="cp-phone">Mobile number</label>
+            <input class="iso-field" id="cp-phone" type="tel" value="${esc(state.user.phone || '')}" placeholder="01711-223344" required>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="cp-dob">Date of birth</label>
+            <input class="iso-field" id="cp-dob" type="date" value="${esc(state.user.dateOfBirth || '')}" required>
+          </div>
+          <button type="submit" class="iso-btn iso-btn--primary iso-btn--block iso-act">Save & continue</button>
+        </form>
+      </div>
+    `,
+  });
+  bindGlobalUiHelpers();
+  document.getElementById('cp-form').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api('/api/auth/complete-profile', {
+        method: 'POST',
+        body: {
+          fullName: document.getElementById('cp-name').value.trim(),
+          phone: document.getElementById('cp-phone').value.trim(),
+          dateOfBirth: document.getElementById('cp-dob').value,
+        },
+      });
+      state.user = res.user;
+      navigate(res.nextRoute, { replace: true });
+    } catch (err) {
+      document.getElementById('cp-err').innerHTML = noticeBox('danger', err.message);
+    }
+  };
+}
+
+/* === /guardian-consent (Under-18, PDPA 2026) === */
+export async function renderGuardianConsent({ query }) {
+  // Handle direct consent confirmation link opened by guardian
+  if (query.token && query.email) {
+    root().innerHTML = authLayout({
+      title: 'Guardian Consent',
+      subtitle: 'Bangladesh Personal Data Protection Act 2026',
+      body: `<div class="iso-card stack">
+        <div id="gc-msg"></div>
+        <p class="t-body">Confirm that you are the parent or legal guardian and approve account access for Isotope shared-mess accounting.</p>
+        <button id="gc-approve" class="iso-btn iso-btn--primary iso-btn--block iso-act">Approve consent</button>
+      </div>`,
+    });
+    bindGlobalUiHelpers();
+    document.getElementById('gc-approve').onclick = async () => {
+      try {
+        const res = await api('/api/auth/guardian-consent/confirm', { method: 'POST', body: { email: query.email, token: query.token } });
+        if (state.user) state.user.guardianConsentStatus = 'approved';
+        showToast('Guardian consent approved!');
+        navigate(res.nextRoute || '/login', { replace: true });
+      } catch (err) {
+        document.getElementById('gc-msg').innerHTML = noticeBox('danger', err.message);
+      }
+    };
+    return;
+  }
+
+  root().innerHTML = authLayout({
+    title: 'Guardian consent needed',
+    subtitle: 'Because you are under 18, a parent or guardian must approve your account before you can continue.',
+    body: `
+      <div class="iso-card auth-card">
+        <div id="gc-err"></div>
+        <form id="gc-form" class="stack">
+          <div class="field-group">
+            <label class="field-label" for="gc-email">Parent or guardian email</label>
+            <input class="iso-field" id="gc-email" type="email" value="${esc(state.user?.guardianEmail || '')}" placeholder="guardian@example.com" required>
+            <span class="field-help">We will send a consent link valid for 24 hours. (Preview it in Dev Email Outbox.)</span>
+          </div>
+          <button type="submit" class="iso-btn iso-btn--primary iso-btn--block iso-act">Send consent link</button>
+        </form>
+        <button id="gc-refresh" type="button" class="iso-btn iso-btn--secondary iso-btn--block iso-act">I got approved — check status</button>
+      </div>
+    `,
+  });
+  bindGlobalUiHelpers();
+  document.getElementById('gc-form').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api('/api/auth/guardian-consent/send', { method: 'POST', body: { guardianEmail: document.getElementById('gc-email').value.trim() } });
+      document.getElementById('gc-err').innerHTML = noticeBox('success', `Consent link sent to ${res.guardianEmail}. Open Dev Email Outbox to click it.`);
+    } catch (err) {
+      document.getElementById('gc-err').innerHTML = noticeBox('danger', err.message);
+    }
+  };
+  document.getElementById('gc-refresh').onclick = async () => {
+    const me = await refreshSession();
+    if (me.nextRoute && me.nextRoute !== '/guardian-consent') navigate(me.nextRoute, { replace: true });
+    else document.getElementById('gc-err').innerHTML = noticeBox('info', 'Still waiting for guardian approval.');
+  };
+}
+
+/* === /forgot-password (Check email existence first — NO "Try another way" here) === */
+export function renderForgotPassword() {
+  root().innerHTML = isotopeHeroAuthLayout({
+    title: 'Reset password',
+    subtitle: 'Enter your email to check your account',
+    backHref: '/login',
+    body: `
+      <div id="fp-msg"></div>
+      <form id="fp-form" class="stack-sm" style="gap:var(--space-3);">
+        <div class="field-group">
+          <label for="fp-email" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">Email address</label>
+          <input class="iso-field" id="fp-email" type="email" autocomplete="email" required placeholder="Email address">
+        </div>
+        <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act" id="fp-submit">Check</button>
+      </form>
+      <div class="auth-links">
+        <p><a href="/login" data-link>Back to sign in</a></p>
+      </div>
+    `,
+  });
+  bindGlobalUiHelpers();
+  const msgBox = document.getElementById('fp-msg');
+
+  document.getElementById('fp-form').onsubmit = async (e) => {
+    e.preventDefault();
+    msgBox.innerHTML = '';
+    const email = document.getElementById('fp-email').value.trim();
+    try {
+      const res = await api('/api/auth/forgot-password', { method: 'POST', body: { email } });
+      state.pendingResetEmail = res.email || email;
+      state.pendingResetToken = '';
+      state.pendingResetExpiresAt = res.expiresAt;
+      state.pendingResetResendSec = res.resendAfterSec || 60;
+      state.pendingResetMethods = res.methods || { passkey: false, totp: false };
+      navigate('/reset-password');
+    } catch (err) {
+      if (err.code === 'ACCOUNT_NOT_FOUND') {
+        msgBox.innerHTML = `<div class="notice notice--warning" role="alert">
+          ${icon('circle-alert', 'icon-sm')}
+          <span>No account found with this email. <a href="/signup" data-link style="text-decoration:underline;font-weight:600;color:inherit;">Sign up instead</a></span>
+        </div>`;
+      } else {
+        msgBox.innerHTML = noticeBox('danger', err.message);
+      }
+    }
+  };
+}
+
+/* === /reset-password (2-step: Verify code + conditional Try another way -> New + Repeat Password) === */
+export function renderResetPassword() {
+  if (!state.pendingResetEmail) {
+    return navigate('/forgot-password', { replace: true });
+  }
+
+  const methods = state.pendingResetMethods || { passkey: false, totp: false };
+  const hasAlt = Boolean(methods.passkey || methods.totp);
+  let timer;
+
+  const renderStep1VerifyCode = () => {
+    const altHtml = hasAlt ? `
+      <div class="auth-or">Try another way</div>
+      <div class="stack-sm">
+        ${methods.passkey ? `
+          <button type="button" id="rp-alt-passkey" class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act">
+            ${icon('key', 'icon-sm')}<span>Use a Passkey instead</span>
+          </button>` : ''}
+        ${methods.totp ? `
+          <button type="button" id="rp-alt-totp-toggle" class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act">
+            ${icon('shield', 'icon-sm')}<span>Use Google Authenticator</span>
+          </button>
+          <form id="rp-totp-form" class="stack-sm" hidden style="padding-top:var(--space-1);">
+            <input class="iso-field t-kpi text-center num" id="rp-totp-code" maxlength="6" inputmode="numeric" placeholder="6-digit app code" required>
+            <button type="submit" class="iso-btn iso-btn--primary iso-btn--pill iso-btn--block iso-act">Verify Authenticator code</button>
+          </form>` : ''}
+      </div>
+    ` : '';
+
+    root().innerHTML = isotopeHeroAuthLayout({
+      title: 'Verify reset code',
+      subtitle: state.pendingResetEmail,
+      backHref: '/forgot-password',
+      body: `
+        <p class="t-caption secondary text-center">Enter the 6-digit code we sent to your email. Check spam if it arrives late.</p>
+        <div class="otp-timer-row">
+          <span class="otp-timer" id="rp-expiry">03:00</span>
+        </div>
+        <div id="rp-err"></div>
+        <form id="rp-code-form" class="stack-sm" style="gap:var(--space-3);">
+          <div class="field-group">
+            <label for="rp-code" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">6-digit code</label>
+            <input class="iso-field t-kpi text-center num" id="rp-code" maxlength="6" inputmode="numeric" required placeholder="000000">
+          </div>
+          <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act">Verify code</button>
+        </form>
+        <div class="row-between">
+          <button type="button" id="rp-resend" class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.75rem;">Resend code</button>
+          <a href="/forgot-password" data-link class="iso-btn iso-btn--quiet iso-act">Change email</a>
+        </div>
+        ${altHtml}
+      `,
+    });
+    bindGlobalUiHelpers();
+
+    const countdown = startOtpCountdown({
+      expiryEl: document.getElementById('rp-expiry'),
+      resendBtn: document.getElementById('rp-resend'),
+      expiresAt: state.pendingResetExpiresAt,
+      resendSec: state.pendingResetResendSec,
+    });
+    timer = countdown;
+    const errBox = document.getElementById('rp-err');
+
+    document.getElementById('rp-code-form').onsubmit = async (e) => {
+      e.preventDefault();
+      errBox.innerHTML = '';
+      try {
+        const res = await api('/api/auth/reset-password/verify-code', {
+          method: 'POST',
+          body: { email: state.pendingResetEmail, code: document.getElementById('rp-code').value.trim() },
+        });
+        countdown.stop();
+        state.pendingResetToken = res.resetToken;
+        renderStep2NewPassword();
+      } catch (err) {
+        errBox.innerHTML = noticeBox('danger', err.message);
+      }
+    };
+
+    document.getElementById('rp-resend').onclick = async () => {
+      errBox.innerHTML = '';
+      try {
+        const res = await api('/api/auth/forgot-password', { method: 'POST', body: { email: state.pendingResetEmail } });
+        countdown.reset(res.expiresAt, res.resendAfterSec);
+        errBox.innerHTML = noticeBox('success', 'New code sent. Check your inbox or spam folder.');
+      } catch (err) {
+        errBox.innerHTML = noticeBox('warning', err.message);
+      }
+    };
+
+    const pkBtn = document.getElementById('rp-alt-passkey');
+    if (pkBtn) {
+      pkBtn.onclick = async () => {
+        errBox.innerHTML = '';
+        try {
+          const res = await api('/api/auth/reset-password/verify-passkey', {
+            method: 'POST',
+            body: { email: state.pendingResetEmail },
+          });
+          countdown.stop();
+          state.pendingResetToken = res.resetToken;
+          renderStep2NewPassword();
+        } catch (err) {
+          errBox.innerHTML = noticeBox('danger', err.message);
+        }
+      };
+    }
+
+    const totpToggle = document.getElementById('rp-alt-totp-toggle');
+    const totpForm = document.getElementById('rp-totp-form');
+    if (totpToggle && totpForm) {
+      totpToggle.onclick = () => {
+        totpForm.hidden = !totpForm.hidden;
+        if (!totpForm.hidden) document.getElementById('rp-totp-code').focus();
+      };
+      totpForm.onsubmit = async (e) => {
+        e.preventDefault();
+        errBox.innerHTML = '';
+        try {
+          const res = await api('/api/auth/reset-password/verify-totp', {
+            method: 'POST',
+            body: { email: state.pendingResetEmail, code: document.getElementById('rp-totp-code').value.trim() },
+          });
+          countdown.stop();
+          state.pendingResetToken = res.resetToken;
+          renderStep2NewPassword();
+        } catch (err) {
+          errBox.innerHTML = noticeBox('danger', err.message);
+        }
+      };
+    }
+  };
+
+  const renderStep2NewPassword = () => {
+    root().innerHTML = isotopeHeroAuthLayout({
+      title: 'New password',
+      subtitle: 'Code verified — set a strong password',
+      backHref: '/forgot-password',
+      body: `
+        <div id="rp-pw-err"></div>
+        <form id="rp-pw-form" class="stack-sm" style="gap:var(--space-3);">
+          ${splitPasswordField({
+            id: 'rp-pw',
+            name: 'newPassword',
+            label: 'New password',
+            placeholder: 'New password (8+ chars, e.g. Dhaka@26)',
+            autocomplete: 'new-password',
+          })}
+          ${splitPasswordField({
+            id: 'rp-pw2',
+            name: 'repeatPassword',
+            label: 'Repeat password',
+            placeholder: 'Repeat new password',
+            autocomplete: 'new-password',
+          })}
+          <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act">Save new password</button>
+        </form>
+      `,
+    });
+    bindGlobalUiHelpers();
+
+    document.getElementById('rp-pw-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById('rp-pw-err');
+      errBox.innerHTML = '';
+      const newPassword = document.getElementById('rp-pw').value;
+      const repeatPassword = document.getElementById('rp-pw2').value;
+      try {
+        const res = await api('/api/auth/reset-password', {
+          method: 'POST',
+          body: {
+            email: state.pendingResetEmail,
+            resetToken: state.pendingResetToken,
+            newPassword,
+            repeatPassword,
+          },
+        });
+        state.pendingResetEmail = '';
+        state.pendingResetToken = '';
+        await refreshSession();
+        showToast(res.message);
+        navigate('/login', { replace: true });
+      } catch (err) {
+        errBox.innerHTML = noticeBox('danger', err.message);
+      }
+    };
+  };
+
+  renderStep1VerifyCode();
+  return () => timer?.stop();
+}
+
+/* === /terms & /privacy === */
+export function renderLegal(kind) {
+  const isTerms = kind === 'terms';
+  root().innerHTML = authLayout({
+    title: isTerms ? 'Terms of Service' : 'Privacy Policy',
+    subtitle: 'Effective 26 December 2026 · Draft v2',
+    backHref: state.user ? '/hub' : '/login',
+    body: `<div class="iso-card stack">
+      ${isTerms ? `
+        <p class="t-body">Isotope helps shared messes track four kinds of money: Meals, Utility, Seat rent, and Bazar. All calculations run server-side in Asia/Dhaka time using integer paisa.</p>
+        <p class="t-body">Only the mess manager's verification turns a payment solid (Paid). Members remain responsible for settling balances recorded before leaving.</p>
+        <p class="t-body">One active mess is allowed per account at a time.</p>
+      ` : `
+        <p class="t-body">Isotope collects only your name, email, mobile number, date of birth, and mess ledger records. Passwords are stored as salted memory-hard hashes and sessions use HttpOnly cookies.</p>
+        <p class="t-body">Under the Bangladesh Personal Data Protection Act 2026, users under 18 require verified parent/guardian consent. You can export your data or delete your account anytime (after leaving any active mess).</p>
+        <p class="t-body">Minimum transaction records are preserved if balances remain unsettled at deletion.</p>
+      `}
+    </div>`,
+  });
+  bindGlobalUiHelpers();
+}

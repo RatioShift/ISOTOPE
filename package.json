@@ -1,1 +1,14 @@
-{}
+{
+  "name": "isotope",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Isotope — One mess, four kinds of money, four cells.",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node app/server/index.js",
+    "test": "node app/tests/run-all.js"
+  }
+}

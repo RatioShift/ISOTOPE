@@ -1,0 +1,24 @@
+# Dependencies & caches
+node_modules/
+.vercel/
+.cache/
+
+# Local SQLite databases (dev/prod/test never committed!)
+*.db
+*.db-wal
+*.db-shm
+app/server/data/*.db*
+
+# Secrets & environment
+.env
+.env.*
+!.env.example
+
+# Local archive & design inspiration (keep repo clean)
+trash/
+references/
+
+# OS & logs
+*.log
+.DS_Store
+Thumbs.db

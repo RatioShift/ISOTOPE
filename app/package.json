@@ -1,0 +1,15 @@
+{
+  "name": "isotope-web-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Isotope — Shared-mess accounting, Auth & Onboarding web application (v4 Four Cells)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node tests/run-all.js"
+  }
+}
