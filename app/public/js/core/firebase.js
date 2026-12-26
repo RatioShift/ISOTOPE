@@ -41,7 +41,13 @@ export async function signInWithGooglePopup() {
   provider.setCustomParameters({ prompt: 'select_account' });
   const cred = await signInWithPopup(auth, provider);
   const idToken = await cred.user.getIdToken();
-  return { idToken, uid: cred.user.uid, email: cred.user.email, displayName: cred.user.displayName };
+  return {
+    idToken,
+    uid: cred.user.uid,
+    email: cred.user.email,
+    displayName: cred.user.displayName,
+    photoURL: cred.user.photoURL || '',
+  };
 }
 
 export async function syncUserToFirestore(user) {
@@ -54,9 +60,18 @@ export async function syncUserToFirestore(user) {
       fullName: user.fullName || fbUser.displayName || '',
       email: user.email,
       phone: user.phone || null,
+      altPhone: user.altPhone || null,
+      whatsappNumber: user.altPhone || null,
       dateOfBirth: user.dateOfBirth || null,
       bloodGroup: user.bloodGroup || null,
+      occupation: user.occupation || null,
       address: user.address || null,
+      presentAddress: user.address || null,
+      permanentAddress: user.permanentAddress || null,
+      emergencyContactName: user.emergencyContactName || null,
+      emergencyContactPhone: user.emergencyContactPhone || null,
+      bio: user.bio || null,
+      photoUrl: user.photoUrl || fbUser.photoURL || null,
       profileComplete: Boolean(user.profileComplete),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),

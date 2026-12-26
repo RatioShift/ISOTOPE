@@ -1,10 +1,11 @@
 /* Profile, Mess History & Account Security pages (Page tree section 4) */
 import { api, state, refreshSession, clearLocalAuthState } from '../../core/api.js';
+import { syncUserToFirestore } from '../../core/firebase.js';
 import { navigate } from '../../core/router.js';
 import { icon } from '../../ui/icons.js';
 import { esc, formatTaka, formatDateTime, formatDate } from '../../ui/format.js';
 import {
-  authLayout, passwordField, noticeBox, bindGlobalUiHelpers, showToast,
+  authLayout, passwordField, noticeBox, bindGlobalUiHelpers, showToast, avatarHtml,
 } from '../../ui/components.js';
 import { t } from '../../ui/i18n.js';
 
@@ -34,7 +35,7 @@ export async function renderProfileOverview() {
     </header>
     <main class="hub-main">
       <section class="settings-profile-head">
-        <div class="hub-avatar-lg" style="width:5rem;height:5rem;font-size:1.95rem;">${esc(initial)}</div>
+        ${avatarHtml(u, { className: 'hub-avatar-lg', style: 'width:5rem;height:5rem;font-size:1.95rem;' })}
         <div style="min-width:0;max-width:100%;">
           <strong class="t-title-lg" style="display:block;">${esc(u.fullName)}</strong>
           <p class="t-caption muted truncate">${esc(u.email)}</p>
@@ -93,7 +94,7 @@ export function renderProfileEdit() {
     </header>
     <main class="hub-main">
       <section class="settings-profile-head" style="padding-block:var(--space-1) var(--space-2);">
-        <div class="hub-avatar-lg" style="width:4.5rem;height:4.5rem;font-size:1.7rem;">${esc(initial)}</div>
+        ${avatarHtml(u, { className: 'hub-avatar-lg', style: 'width:4.5rem;height:4.5rem;font-size:1.7rem;' })}
         <div style="min-width:0;max-width:100%;">
           <strong class="t-title-md" style="display:block;">${esc(u.fullName)}</strong>
           <p class="t-caption muted truncate">${esc(u.email)}</p>
@@ -206,6 +207,7 @@ export function renderProfileEdit() {
         },
       });
       await refreshSession();
+      syncUserToFirestore(state.user);
       showToast('Profile saved.');
       navigate('/account/profile');
     } catch (err) {

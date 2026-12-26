@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS users (
   emergency_contact_name TEXT,
   emergency_contact_phone TEXT,
   bio TEXT,
+  photo_url TEXT,
   terms_accepted_at TEXT,
   terms_version TEXT,
   privacy_accepted_at TEXT,

@@ -29,6 +29,7 @@ export function getDb() {
     ['emergency_contact_name', 'TEXT'],
     ['emergency_contact_phone', 'TEXT'],
     ['bio', 'TEXT'],
+    ['photo_url', 'TEXT'],
     ['totp_secret', 'TEXT'],
     ['totp_enabled', 'INTEGER NOT NULL DEFAULT 0'],
   ];

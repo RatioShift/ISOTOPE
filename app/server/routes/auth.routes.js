@@ -199,6 +199,7 @@ export function registerAuthRoutes(router) {
     let email = '';
     let fullName = '';
     let googleSub = '';
+    let photoUrl = '';
 
     if (body.idToken) {
       const verifyRes = await fetch(
@@ -220,6 +221,7 @@ export function registerAuthRoutes(router) {
       email = normalizeEmail(fbUser.email);
       fullName = String(fbUser.displayName || email.split('@')[0]).trim();
       googleSub = `fb_${fbUser.localId}`;
+      photoUrl = String(fbUser.photoUrl || fbUser.picture || '').trim();
     } else {
       if (IS_PROD) {
         throw new HttpError(401, 'GOOGLE_TOKEN_REQUIRED', 'Google authentication token is required in production.');
@@ -228,6 +230,7 @@ export function registerAuthRoutes(router) {
       fullName = String(body.fullName || 'Google User').trim();
       if (!isValidEmail(email)) throw new HttpError(400, 'INVALID_EMAIL', 'Provide a valid Google account email.');
       googleSub = `goog_${email}`;
+      photoUrl = String(body.photoUrl || '').trim();
     }
 
     const db = getDb();
@@ -240,11 +243,11 @@ export function registerAuthRoutes(router) {
       db.prepare(`
         INSERT INTO users (
           id, full_name, email, email_verified, phone, phone_verified,
-          password_hash, date_of_birth, terms_accepted_at, terms_version,
+          password_hash, date_of_birth, photo_url, terms_accepted_at, terms_version,
           privacy_accepted_at, profile_complete, guardian_consent_status,
           google_sub, created_at, updated_at
-        ) VALUES (?, ?, ?, 1, NULL, 0, NULL, NULL, ?, ?, ?, 0, 'not_required', ?, ?, ?)
-      `).run(userId, fullName, email, now, SECURITY.TERMS_VERSION, now, googleSub, now, now);
+        ) VALUES (?, ?, ?, 1, NULL, 0, NULL, NULL, ?, ?, ?, ?, 0, 'not_required', ?, ?, ?)
+      `).run(userId, fullName, email, photoUrl || null, now, SECURITY.TERMS_VERSION, now, googleSub, now, now);
       userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
       logAudit({ actorUserId: userId, action: 'auth.google_signup', targetType: 'user', targetId: userId, ipAddress: ip });
     } else if (!userRow.google_sub) {
@@ -254,6 +257,9 @@ export function registerAuthRoutes(router) {
         'LINK_REQUIRES_VERIFICATION',
         'An account with this email already exists. Sign in with your password first, then link Google in Account Security.'
       );
+    } else if (photoUrl && photoUrl !== userRow.photo_url) {
+      db.prepare('UPDATE users SET photo_url = ?, updated_at = ? WHERE id = ?').run(photoUrl, now, userRow.id);
+      userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(userRow.id);
     }
 
     if (req.auth) revokeSession(req.auth.session.id);
@@ -272,6 +278,7 @@ export function registerAuthRoutes(router) {
       hasGoogle: true,
       hasPasskey: Boolean(userRow.passkey_credential_id),
       hasPassword: Boolean(userRow.password_hash),
+      photoUrl: userRow.photo_url || '',
     };
     sendJson(res, 200, { authenticated: true, ...safeUserPayload(userObj, csrfToken) }, { 'Set-Cookie': cookie });
   });

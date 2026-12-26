@@ -45,6 +45,15 @@ export function cellGlyph(activeKey = 'all') {
   return `<span class="cg k-${esc(activeKey)}" aria-hidden="true">${keys.map((k) => `<i class="${k === activeKey || activeKey === 'all' ? 'on' : ''}"></i>`).join('')}</span>`;
 }
 
+export function avatarHtml(user, { className = 'av', style = '' } = {}) {
+  const name = user?.fullName || user?.email || 'U';
+  const initial = String(name).trim()[0].toUpperCase();
+  if (user?.photoUrl) {
+    return `<img src="${esc(user.photoUrl)}" alt="${esc(name)}" class="${esc(className)}" style="object-fit:cover;${style}" referrerpolicy="no-referrer">`;
+  }
+  return `<span class="${esc(className)}" style="${style}" aria-hidden="true">${esc(initial)}</span>`;
+}
+
 export function monthGlyph(cells) {
   const order = ['meals', 'utility', 'rent', 'bazar'];
   const map = Object.fromEntries((cells || []).map((c) => [c.key, c.state]));

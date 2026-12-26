@@ -6,7 +6,7 @@ import { icon } from '../../ui/icons.js';
 import { esc, formatTaka, formatDateTime, formatCountdown } from '../../ui/format.js';
 import {
   authLayout, brandLockup, themeToggleBtn, getTheme, setTheme, devOutboxButton,
-  passwordField, noticeBox, bindGlobalUiHelpers, showToast,
+  passwordField, noticeBox, bindGlobalUiHelpers, showToast, avatarHtml,
 } from '../../ui/components.js';
 import { getLang, setLang, langToggleBtn, t } from '../../ui/i18n.js';
 
@@ -38,14 +38,13 @@ export function hubShell(content, { showBack = false, backHref = '/hub', title =
 
 function hubHeaderRow(u, subtitle) {
   const firstName = (u.fullName || 'there').split(/\s+/)[0];
-  const initial = (u.fullName || u.email || 'U').trim()[0].toUpperCase();
   return `
     <section class="hub-top-row">
       <div class="hub-welcome">
         <h1 class="hub-welcome__title">${t('welcome')}, ${esc(firstName)}</h1>
         <p class="hub-welcome__sub truncate">${esc(subtitle)}</p>
       </div>
-      <div class="hub-avatar-lg" aria-hidden="true">${esc(initial)}</div>
+      ${avatarHtml(u, { className: 'hub-avatar-lg' })}
     </section>
     <a href="/onboarding/profile" data-link class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act" style="min-height:2.75rem;">
       ${icon('user', 'icon-xs')}<span>${t('edit_profile_email')}</span>
@@ -84,7 +83,7 @@ export async function renderAccountSettings() {
   root().innerHTML = hubShell(`
     <section class="settings-profile-head">
       <div class="settings-avatar-wrap">
-        <div class="hub-avatar-lg" style="width:5rem;height:5rem;font-size:1.9rem;">${esc(initial)}</div>
+        ${avatarHtml(u, { className: 'hub-avatar-lg', style: 'width:5rem;height:5rem;font-size:1.9rem;' })}
         <a href="/onboarding/profile" data-link class="settings-avatar-edit" aria-label="Edit profile">${icon('user', 'icon-xs')}</a>
       </div>
       <div style="min-width:0;max-width:100%;">
