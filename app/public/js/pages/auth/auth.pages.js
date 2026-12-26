@@ -1,6 +1,9 @@
 /* Auth & Onboarding pages (Page tree sections 0 & 1) */
 import { api, state, refreshSession } from '../../core/api.js';
-import { signInWithGooglePopup, fetchUserFromFirestore, syncUserToFirestore } from '../../core/firebase.js';
+import {
+  signInWithGooglePopup, fetchUserFromFirestore, syncUserToFirestore,
+  signUpWithFirebaseEmail, resendFirebaseVerificationEmail, reloadAndGetFirebaseIdToken,
+} from '../../core/firebase.js';
 import { navigate } from '../../core/router.js';
 import { icon } from '../../ui/icons.js';
 import { esc, formatCountdown, validateClientFields } from '../../ui/format.js';
@@ -398,9 +401,20 @@ export function renderSignup() {
       return;
     }
     try {
-      const res = await api('/api/auth/signup', { method: 'POST', body });
+      let res;
+      if (state.features?.emailProvider === 'firebase') {
+        const fb = await signUpWithFirebaseEmail(body.email, body.password, body.fullName);
+        res = await api('/api/auth/firebase-email-sync', {
+          method: 'POST',
+          body: { ...body, idToken: fb.idToken },
+        });
+        syncUserToFirestore(res.user);
+        showToast('Verification link sent to your email.');
+      } else {
+        res = await api('/api/auth/signup', { method: 'POST', body });
+        showToast('6-digit code sent to your email.');
+      }
       state.user = res.user; state.csrfToken = res.csrfToken;
-      showToast('6-digit code sent to your email.');
       navigate('/verify-email', { replace: true });
     } catch (err) {
       errBox.innerHTML = noticeBox('danger', err.message);
@@ -412,6 +426,49 @@ export function renderSignup() {
 /* === /verify-email === */
 export async function renderVerifyEmail() {
   if (!state.user) return navigate('/login', { replace: true });
+
+  // Production Firebase Email Verification Link flow (when RESEND_API_KEY is not configured)
+  if (state.features?.emailProvider === 'firebase') {
+    root().innerHTML = isotopeHeroAuthLayout({
+      title: t('verify_email_title'),
+      subtitle: state.user.email,
+      backHref: '/signup',
+      body: `
+        ${authStepBar(2)}
+        <p class="t-caption secondary text-center">We sent a verification link to your inbox. Tap the link in your email (check spam too), then tap Continue below.</p>
+        <div id="ve-msg"></div>
+        <button type="button" id="ve-fb-check" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act">I've verified — Continue</button>
+        <div class="row-between">
+          <button type="button" id="ve-fb-resend" class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.75rem;">${t('resend_code')}</button>
+          <a href="/signup" data-link class="iso-btn iso-btn--quiet iso-act">${t('change_email')}</a>
+        </div>
+      `,
+    });
+    bindGlobalUiHelpers();
+    const msgBox = document.getElementById('ve-msg');
+    document.getElementById('ve-fb-check').onclick = async () => {
+      msgBox.innerHTML = '';
+      try {
+        const idToken = await reloadAndGetFirebaseIdToken();
+        const res = await api('/api/auth/firebase-verify-check', { method: 'POST', body: { idToken } });
+        state.user = res.user; state.csrfToken = res.csrfToken; state.signupDraft = null; state._keepSignupDraft = false;
+        showToast('Email verified!');
+        navigate(res.nextRoute, { replace: true });
+      } catch (err) {
+        msgBox.innerHTML = noticeBox('warning', err.message);
+      }
+    };
+    document.getElementById('ve-fb-resend').onclick = async () => {
+      try {
+        await resendFirebaseVerificationEmail();
+        msgBox.innerHTML = noticeBox('success', 'Verification email resent. Check your inbox or spam.');
+      } catch (err) {
+        msgBox.innerHTML = noticeBox('danger', err.message);
+      }
+    };
+    return;
+  }
+
   let status = { email: state.user.email, hasActive: false, expiresAt: null, resendInSec: 0 };
   try { status = await api('/api/auth/verify-email/status'); } catch { /* ignore */ }
 

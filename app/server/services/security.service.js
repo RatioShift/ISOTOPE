@@ -109,34 +109,34 @@ export function notifyUser({ userId, messId = null, type, title, body, linkPath 
   }
 }
 
-export function queueEmail({ toEmail, subject, bodyText, preview = null }) {
+export async function queueEmail({ toEmail, subject, bodyText, preview = null }) {
   const resendKey = process.env.RESEND_API_KEY;
   const emailFrom = process.env.EMAIL_FROM || 'Isotope <onboarding@resend.dev>';
 
   if (resendKey) {
-    // Non-blocking real email delivery via Resend HTTPS API (works on Vercel & Node without extra packages)
-    fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${resendKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: emailFrom,
-        to: [toEmail],
-        subject,
-        text: bodyText,
-      }),
-    }).then(async (res) => {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: emailFrom,
+          to: [toEmail],
+          subject,
+          text: bodyText,
+        }),
+      });
       if (!res.ok) {
         const msg = await res.text().catch(() => '');
         console.error('[email-error]', res.status, msg.slice(0, 180));
       }
-    }).catch((err) => {
+    } catch (err) {
       console.error('[email-error]', err?.message || 'Failed to send email');
-    });
+    }
   } else if (IS_PROD) {
-    console.warn('[email-warning] RESEND_API_KEY is not set; production email was not delivered to', toEmail);
+    console.warn('[email-warning] RESEND_API_KEY is not set; server email skipped for', toEmail);
   }
 
   if (!IS_PROD) {
