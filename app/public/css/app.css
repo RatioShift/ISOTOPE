@@ -24,37 +24,46 @@
   font: var(--micro); display: grid; place-items: center;
 }
 
-/* Auth & Onboarding Layout — Isotope Signature Big-Logo Card */
+/* Auth & Onboarding Layout — Edge-to-edge on mobile, centered card on tablet/desktop */
 .auth-shell {
   min-height: 100dvh;
+  width: 100%;
   display: flex; flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: var(--space-4) var(--gutter) var(--space-12);
-  background: var(--bg-canvas);
+  justify-content: flex-start;
+  padding: 0;
+  background: var(--bg-surface-elevated);
 }
 .auth-main {
   width: 100%;
-  max-width: 26.5rem;
-  display: flex; flex-direction: column; gap: var(--space-4);
+  max-width: 100%;
+  display: flex; flex-direction: column; gap: var(--space-3);
 }
-.auth-brand {
-  display: flex; align-items: center; justify-content: space-between;
-  padding-block: var(--space-2);
-}
-.brand-lockup {
-  display: inline-flex; align-items: center; gap: var(--space-2);
-  text-decoration: none; color: inherit;
-}
-.brand-lockup img { width: 26px; height: 26px; display: block; }
-
-/* Signature Auth Sheet Card (Big Isotope Mark Pattern Header + Overlapping White Sheet) */
 .auth-stage {
-  border-radius: 2rem;
+  border-radius: 0;
   overflow: hidden;
   background: var(--bg-surface-elevated);
-  border: var(--line-edge);
-  box-shadow: var(--elevation-float);
+  border: 0;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+@media (min-width: 36rem) {
+  .auth-shell {
+    justify-content: center;
+    padding: var(--space-6) var(--gutter) var(--space-10);
+    background: var(--bg-canvas);
+  }
+  .auth-main {
+    max-width: 26.5rem;
+    gap: var(--space-4);
+  }
+  .auth-stage {
+    min-height: auto;
+    border-radius: 2rem;
+    border: var(--line-edge);
+    box-shadow: var(--elevation-float);
+  }
 }
 .auth-hero {
   position: relative;
@@ -157,13 +166,24 @@
 .auth-sheet {
   position: relative;
   z-index: 3;
+  flex: 1;
   margin-top: -1.875rem;
   border-radius: 1.75rem 1.75rem 0 0;
   background: var(--bg-surface-elevated);
-  padding: var(--space-6) var(--space-5) var(--space-6);
-  display: grid;
+  padding: var(--space-6) var(--space-5) calc(var(--space-6) + var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
   gap: var(--space-4);
 }
+.auth-brand {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-block: var(--space-2);
+}
+.brand-lockup {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  text-decoration: none; color: inherit;
+}
+.brand-lockup img { width: 26px; height: 26px; display: block; }
 .auth-card { display: grid; gap: var(--space-4); }
 
 /* Pill Social Button (Google / Passkey) */
@@ -313,7 +333,8 @@
   scrollbar-color: var(--border-subtle) transparent;
 }
 .dob-popover--wide {
-  min-width: 8.75rem;
+  min-width: 8.5rem;
+  max-width: calc(100vw - 2rem);
   left: 50%;
   right: auto;
   transform: translateX(-50%);

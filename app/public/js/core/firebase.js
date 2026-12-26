@@ -21,7 +21,7 @@ export async function getFirebaseClients() {
     const [
       { initializeApp },
       { getAuth, GoogleAuthProvider, signInWithPopup },
-      { getFirestore, doc, setDoc, serverTimestamp },
+      { getFirestore, doc, getDoc, setDoc, serverTimestamp },
     ] = await Promise.all([
       import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js'),
       import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js'),
@@ -30,9 +30,20 @@ export async function getFirebaseClients() {
     const app = initializeApp(FIREBASE_CONFIG);
     const auth = getAuth(app);
     const db = getFirestore(app);
-    return { app, auth, db, GoogleAuthProvider, signInWithPopup, doc, setDoc, serverTimestamp };
+    return { app, auth, db, GoogleAuthProvider, signInWithPopup, doc, getDoc, setDoc, serverTimestamp };
   })();
   return firebaseAppPromise;
+}
+
+export async function fetchUserFromFirestore(uid) {
+  try {
+    const { db, doc, getDoc } = await getFirebaseClients();
+    if (!uid) return null;
+    const snap = await getDoc(doc(db, 'users', uid));
+    return snap.exists() ? snap.data() : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function signInWithGooglePopup() {
