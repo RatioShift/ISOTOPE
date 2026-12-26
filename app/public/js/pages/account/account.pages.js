@@ -10,13 +10,78 @@ import { t } from '../../ui/i18n.js';
 
 const root = () => document.getElementById('root');
 
+/* === /account/profile (Profile Overview — shows full identity, current mess & Edit button) === */
+export async function renderProfileOverview() {
+  if (!state.user) {
+    const me = await refreshSession();
+    if (!me.authenticated) return navigate('/login', { replace: true });
+  }
+  const u = state.user;
+  const m = state.membership;
+  const initial = (u.fullName || u.email || 'U').trim()[0].toUpperCase();
+  const backHref = m ? '/app/home' : '/hub';
+  const row = (label, val) => val
+    ? `<div class="iso-row iso-row--no-icon"><span class="t-caption muted">${esc(label)}</span><strong class="t-body text-right">${esc(val)}</strong></div>`
+    : '';
+
+  root().innerHTML = `<div class="hub-shell">
+    <header class="hub-nav">
+      <div class="hub-nav__inner">
+        <a class="iso-icon-btn iso-act" href="${esc(backHref)}" data-link aria-label="Back">${icon('arrow-left', 'icon-sm')}</a>
+        <strong class="t-title-md">${t('my_profile')}</strong>
+        <a class="iso-icon-btn iso-act" href="/onboarding/profile" data-link aria-label="${t('edit_profile')}" title="${t('edit_profile')}">${icon('user', 'icon-sm')}</a>
+      </div>
+    </header>
+    <main class="hub-main">
+      <section class="settings-profile-head">
+        <div class="hub-avatar-lg" style="width:5rem;height:5rem;font-size:1.95rem;">${esc(initial)}</div>
+        <div style="min-width:0;max-width:100%;">
+          <strong class="t-title-lg" style="display:block;">${esc(u.fullName)}</strong>
+          <p class="t-caption muted truncate">${esc(u.email)}</p>
+        </div>
+        ${u.bio ? `<p class="t-caption secondary" style="max-width:22rem;">${esc(u.bio)}</p>` : ''}
+        <a href="/onboarding/profile" data-link class="iso-btn iso-btn--primary iso-btn--pill iso-act" style="min-height:2.75rem;padding-inline:var(--space-5);margin-top:var(--space-1);">
+          ${t('edit_profile')}
+        </a>
+      </section>
+
+      <p class="settings-group-label">Current Mess</p>
+      <div class="iso-card" style="border-radius:1.25rem;">
+        ${m ? `
+          <div class="row-between">
+            <div>
+              <span class="badge badge--info">${esc(m.role === 'manager' ? 'Manager' : 'Member')}</span>
+              <strong class="t-title-md" style="display:block;margin-top:4px;">${esc(m.messName)}</strong>
+              <p class="t-caption muted">${esc(m.messCode)} · ${esc(m.roomLabel || 'Room 1')}</p>
+            </div>
+            <a href="/app/mess" data-link class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.5rem;">View mess</a>
+          </div>
+        ` : `<div class="row-between"><span class="t-body muted">Not in an active mess</span><a href="/hub" data-link class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.5rem;">Hub</a></div>`}
+      </div>
+
+      <p class="settings-group-label">Personal &amp; Contact</p>
+      <div class="list-group">
+        ${row('Mobile', u.phone || 'Not added')}
+        ${row('Alt / WhatsApp', u.altPhone)}
+        ${row('Blood group', u.bloodGroup)}
+        ${row('Occupation', u.occupation)}
+        ${row('Date of birth', u.dateOfBirth)}
+        ${row('Present address', u.address)}
+        ${row('Permanent address', u.permanentAddress)}
+        ${row('Emergency contact', [u.emergencyContactName, u.emergencyContactPhone].filter(Boolean).join(' · '))}
+      </div>
+    </main>
+  </div>`;
+  bindGlobalUiHelpers();
+}
+
 /* === /onboarding/profile === */
 export function renderProfileEdit() {
   if (!state.user) return navigate('/login', { replace: true });
   const u = state.user;
   const initial = (u.fullName || u.email || 'U').trim()[0].toUpperCase();
   const bloodGroups = ['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
-  const backHref = state.membership ? '/app/more' : '/hub';
+  const backHref = '/account/profile';
 
   root().innerHTML = `<div class="hub-shell">
     <header class="hub-nav">
@@ -142,8 +207,7 @@ export function renderProfileEdit() {
       });
       await refreshSession();
       showToast('Profile saved.');
-      document.getElementById('pr-msg').innerHTML = noticeBox('success', 'Your profile details have been updated.');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      navigate('/account/profile');
     } catch (err) {
       document.getElementById('pr-msg').innerHTML = noticeBox('danger', err.message);
       window.scrollTo({ top: 0, behavior: 'smooth' });

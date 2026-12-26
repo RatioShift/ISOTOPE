@@ -1,5 +1,6 @@
 /* Hub & Mess Setup pages (Page tree sections 2 & 3 setup) */
 import { api, state, refreshSession, clearLocalAuthState } from '../../core/api.js';
+import { syncMessToFirestore } from '../../core/firebase.js';
 import { navigate } from '../../core/router.js';
 import { icon } from '../../ui/icons.js';
 import { esc, formatTaka, formatDateTime, formatCountdown } from '../../ui/format.js';
@@ -20,7 +21,6 @@ export function hubShell(content, { showBack = false, backHref = '/hub', title =
           : brandLockup({ href: '/hub' })}
         ${title ? `<strong class="t-title-md">${esc(title)}</strong>` : ''}
         <div class="hub-nav__actions">
-          ${langToggleBtn()}
           ${!showBack
             ? `<a href="/app/notifications" data-link class="iso-icon-btn iso-act" aria-label="${t('notifications')}" title="${t('notifications')}">
                  ${icon('bell', 'icon-sm')}
@@ -53,7 +53,7 @@ function hubHeaderRow(u, subtitle) {
   `;
 }
 
-/* === /account/settings (Profile & Settings screen matching reference photos) === */
+/* === /account/settings (Unified Settings for both Hub & Main App Shell) === */
 export async function renderAccountSettings() {
   if (!state.user) {
     const me = await refreshSession();
@@ -62,6 +62,24 @@ export async function renderAccountSettings() {
   const u = state.user;
   const initial = (u.fullName || u.email || 'U').trim()[0].toUpperCase();
   const isDark = getTheme() === 'dark';
+  const hasMess = Boolean(state.membership);
+  const isMgr = state.membership?.role === 'manager';
+  const backHref = hasMess ? '/app/home' : '/hub';
+
+  const messMgmtHtml = hasMess ? `
+    <p class="settings-group-label">${t('mess_management')}</p>
+    <div class="list-group">
+      <a class="iso-row iso-act" href="/hub" data-link>${icon('arrow-right-left', 'icon-sm')}<span>Hub / Leave mess</span>${icon('chevron-right', 'icon-sm')}</a>
+      <a class="iso-row iso-act" href="/app/mess/rules" data-link>${icon('file-text', 'icon-sm')}<span>Mess rules &amp; consents</span>${icon('chevron-right', 'icon-sm')}</a>
+      <a class="iso-row iso-act" href="/app/mess/transfer" data-link>${icon('users', 'icon-sm')}<span>Manager transfer</span>${icon('chevron-right', 'icon-sm')}</a>
+      ${isMgr ? `
+        <a class="iso-row iso-act" href="/app/mess/requests" data-link>${icon('user-plus', 'icon-sm')}<span>Join requests</span>${icon('chevron-right', 'icon-sm')}</a>
+        <a class="iso-row iso-act" href="/app/mess/leave-requests" data-link>${icon('clock', 'icon-sm')}<span>Leave requests</span>${icon('chevron-right', 'icon-sm')}</a>
+        <a class="iso-row iso-act" href="/app/mess/security" data-link>${icon('shield', 'icon-sm')}<span>Mess security &amp; audit log</span>${icon('chevron-right', 'icon-sm')}</a>
+        <a class="iso-row iso-act" href="/app/mess/close" data-link>${icon('trash-2', 'icon-sm')}<span>Close mess</span>${icon('chevron-right', 'icon-sm')}</a>
+      ` : ''}
+    </div>
+  ` : '';
 
   root().innerHTML = hubShell(`
     <section class="settings-profile-head">
@@ -87,6 +105,8 @@ export async function renderAccountSettings() {
         ${icon('shield', 'icon-sm')}<span>${t('account_security_title')}</span>${icon('chevron-right', 'icon-sm')}
       </a>
     </div>
+
+    ${messMgmtHtml}
 
     <p class="settings-group-label">${t('preferences')}</p>
     <div class="list-group">
@@ -118,7 +138,7 @@ export async function renderAccountSettings() {
     <button type="button" id="st-logout" class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act" style="margin-top:var(--space-2);">
       ${icon('logout', 'icon-sm')}<span>${t('sign_out')}</span>
     </button>
-  `, { showBack: true, backHref: '/hub', title: t('settings_title') });
+  `, { showBack: true, backHref, title: t('settings_title') });
 
   bindGlobalUiHelpers();
   document.getElementById('st-theme-row').onclick = () => {
@@ -383,6 +403,7 @@ export function renderMessCreate() {
         },
       });
       state.lastCreatedMess = res.mess;
+      syncMessToFirestore(res.mess);
       await refreshSession();
       navigate('/mess/created', { replace: true });
     } catch (err) {

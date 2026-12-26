@@ -4,7 +4,7 @@ import { IS_PROD } from '../config.js';
 import { hashPassword, randomId } from '../utils/crypto.js';
 import { generateBase32Secret, verifyTotp, buildOtpAuthUri, computeTotp } from '../utils/totp.js';
 import {
-  nowIso, isValidEmail, normalizeEmail, isValidPhone, normalizePhone,
+  nowIso, assertValidEmail, assertValidFullName, assertValidPhone,
 } from '../utils/time-and-validation.js';
 import { HttpError, sendJson, getClientIp } from '../utils/http.js';
 import { requireAuth, requireOnboarded, verifyStepUp } from '../middleware/auth.js';
@@ -17,22 +17,18 @@ export function registerAccountRoutes(router) {
   // Profile Edit & Save (/onboarding/profile)
   router.post('/api/account/profile', (req, res, body) => {
     const { user } = requireAuth(req);
-    const fullName = String(body.fullName || '').trim();
-    const phone = normalizePhone(body.phone);
-    const altPhone = normalizePhone(body.altPhone);
+    const fullName = assertValidFullName(body.fullName);
+    const phone = assertValidPhone(body.phone, { required: false, label: 'primary mobile number' });
+    const altPhone = assertValidPhone(body.altPhone, { required: false, label: 'backup / WhatsApp number' });
     const address = String(body.address || '').trim().slice(0, 200);
     const permanentAddress = String(body.permanentAddress || '').trim().slice(0, 200);
     const bloodGroup = String(body.bloodGroup || '').trim().toUpperCase();
     const occupation = String(body.occupation || '').trim().slice(0, 80);
     const emergencyContactName = String(body.emergencyContactName || '').trim().slice(0, 80);
-    const emergencyContactPhone = normalizePhone(body.emergencyContactPhone);
+    const emergencyContactPhone = assertValidPhone(body.emergencyContactPhone, { required: false, label: 'emergency contact number' });
     const bio = String(body.bio || '').trim().slice(0, 240);
 
     const ALLOWED_BLOOD = new Set(['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']);
-    if (fullName.length < 2 || fullName.length > 80) throw new HttpError(400, 'INVALID_NAME', 'Enter your full name (2–80 characters).');
-    if (phone && !isValidPhone(phone)) throw new HttpError(400, 'INVALID_PHONE', 'Enter a valid primary mobile number.');
-    if (altPhone && !isValidPhone(altPhone)) throw new HttpError(400, 'INVALID_ALT_PHONE', 'Enter a valid backup / WhatsApp number.');
-    if (emergencyContactPhone && !isValidPhone(emergencyContactPhone)) throw new HttpError(400, 'INVALID_EMERGENCY_PHONE', 'Enter a valid emergency contact number.');
     if (!ALLOWED_BLOOD.has(bloodGroup)) throw new HttpError(400, 'INVALID_BLOOD_GROUP', 'Choose a valid blood group.');
 
     getDb().prepare(`
@@ -62,8 +58,7 @@ export function registerAccountRoutes(router) {
   // Email change (requires 6-digit code on NEW email + security alert to OLD email)
   router.post('/api/account/email/request-change', (req, res, body) => {
     const { user } = requireOnboarded(req);
-    const newEmail = normalizeEmail(body.newEmail);
-    if (!isValidEmail(newEmail)) throw new HttpError(400, 'INVALID_EMAIL', 'Enter a valid email address.');
+    const newEmail = assertValidEmail(body.newEmail);
     if (newEmail === user.email) throw new HttpError(400, 'SAME_EMAIL', 'New email must differ from your current email.');
     const taken = getDb().prepare('SELECT id FROM users WHERE email = ?').get(newEmail);
     if (taken) throw new HttpError(409, 'EMAIL_EXISTS', 'That email is already used by another account.');
@@ -80,7 +75,7 @@ export function registerAccountRoutes(router) {
 
   router.post('/api/account/email/confirm-change', (req, res, body) => {
     const { user } = requireOnboarded(req);
-    const newEmail = normalizeEmail(body.newEmail);
+    const newEmail = assertValidEmail(body.newEmail);
     verifyCode({ targetEmail: newEmail, purpose: 'change_email', submittedCode: body.code });
 
     const oldEmail = user.email;

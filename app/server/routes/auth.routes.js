@@ -4,7 +4,8 @@ import { SECURITY, IS_PROD, FIREBASE_WEB_API_KEY } from '../config.js';
 import { hashPassword, verifyPassword, randomId } from '../utils/crypto.js';
 import { verifyTotp } from '../utils/totp.js';
 import {
-  nowIso, isValidEmail, normalizeEmail, isValidPhone, normalizePhone, isValidDateStr, computeAge,
+  nowIso, isValidEmail, normalizeEmail, normalizePhone,
+  assertValidEmail, assertValidFullName, assertValidPhone, assertValidDob,
 } from '../utils/time-and-validation.js';
 import { HttpError, sendJson, getClientIp } from '../utils/http.js';
 import { createSession, revokeSession, revokeAllUserSessions } from '../services/session.service.js';
@@ -60,33 +61,17 @@ export function registerAuthRoutes(router) {
     const ip = getClientIp(req);
     checkRateLimit(`signup:${ip}`, { max: 12, windowMs: 15 * 60 * 1000 });
 
-    const fullName = String(body.fullName || '').trim();
-    const email = normalizeEmail(body.email);
-    const phone = normalizePhone(body.phone);
+    const fullName = assertValidFullName(body.fullName);
+    const email = assertValidEmail(body.email);
+    const phone = assertValidPhone(body.phone);
     const password = String(body.password || '');
     const repeatPassword = body.repeatPassword !== undefined ? String(body.repeatPassword) : password;
-    const dob = String(body.dateOfBirth || '').trim();
+    const { dob, age } = assertValidDob(body.dateOfBirth);
     const acceptedTerms = Boolean(body.acceptedTerms);
 
-    if (fullName.length < 2 || fullName.length > 80) {
-      throw new HttpError(400, 'INVALID_NAME', 'Enter your full name (2–80 characters).');
-    }
-    if (!isValidEmail(email)) {
-      throw new HttpError(400, 'INVALID_EMAIL', 'Enter a valid email address.');
-    }
-    if (!isValidPhone(phone)) {
-      throw new HttpError(400, 'INVALID_PHONE', 'Enter a valid mobile number (e.g. 01711-223344).');
-    }
     validateNewPassword(password);
     if (password !== repeatPassword) {
       throw new HttpError(400, 'PASSWORD_MISMATCH', 'Passwords do not match.');
-    }
-    if (!isValidDateStr(dob)) {
-      throw new HttpError(400, 'INVALID_DOB', 'Enter a valid date of birth.');
-    }
-    const age = computeAge(dob);
-    if (age === null || age < 5 || age > 120) {
-      throw new HttpError(400, 'INVALID_DOB', 'Please check your date of birth.');
     }
     if (!acceptedTerms) {
       throw new HttpError(400, 'TERMS_REQUIRED', 'Please accept the Terms and Privacy Policy to continue.');
@@ -362,8 +347,7 @@ export function registerAuthRoutes(router) {
   router.post('/api/auth/verify-email/change-email', (req, res, body) => {
     const { user } = requireAuth(req);
     if (user.emailVerified) throw new HttpError(400, 'ALREADY_VERIFIED', 'Use Profile settings to change a verified email.');
-    const newEmail = normalizeEmail(body.email);
-    if (!isValidEmail(newEmail)) throw new HttpError(400, 'INVALID_EMAIL', 'Enter a valid email address.');
+    const newEmail = assertValidEmail(body.email);
     const taken = getDb().prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(newEmail, user.id);
     if (taken) throw new HttpError(409, 'EMAIL_EXISTS', 'That email is already registered.');
 
@@ -381,15 +365,9 @@ export function registerAuthRoutes(router) {
   // Complete profile (Google signup)
   router.post('/api/auth/complete-profile', (req, res, body) => {
     const { user, session } = requireAuth(req);
-    const fullName = String(body.fullName || user.fullName || '').trim();
-    const phone = normalizePhone(body.phone);
-    const dob = String(body.dateOfBirth || '').trim();
-
-    if (fullName.length < 2) throw new HttpError(400, 'INVALID_NAME', 'Enter your full name.');
-    if (!isValidPhone(phone)) throw new HttpError(400, 'INVALID_PHONE', 'Enter a valid mobile number.');
-    if (!isValidDateStr(dob)) throw new HttpError(400, 'INVALID_DOB', 'Enter a valid date of birth.');
-    const age = computeAge(dob);
-    if (age === null || age < 5 || age > 120) throw new HttpError(400, 'INVALID_DOB', 'Check your date of birth.');
+    const fullName = assertValidFullName(body.fullName || user.fullName);
+    const phone = assertValidPhone(body.phone);
+    const { dob, age } = assertValidDob(body.dateOfBirth);
 
     const guardianStatus = age < SECURITY.MIN_ADULT_AGE ? 'pending' : 'not_required';
     getDb().prepare(`
@@ -405,8 +383,7 @@ export function registerAuthRoutes(router) {
   // Guardian consent (Under-18, Bangladesh PDPA 2026)
   router.post('/api/auth/guardian-consent/send', (req, res, body) => {
     const { user } = requireAuth(req);
-    const guardianEmail = normalizeEmail(body.guardianEmail);
-    if (!isValidEmail(guardianEmail)) throw new HttpError(400, 'INVALID_EMAIL', 'Enter a valid guardian email address.');
+    const guardianEmail = assertValidEmail(body.guardianEmail);
     if (guardianEmail === user.email) throw new HttpError(400, 'SAME_EMAIL', 'Guardian email must be different from your own email.');
 
     getDb().prepare(`UPDATE users SET guardian_email = ?, guardian_consent_status = 'pending', updated_at = ? WHERE id = ?`)

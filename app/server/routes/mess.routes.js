@@ -341,12 +341,40 @@ export function registerMessRoutes(router) {
         managerName: manager ? manager.full_name : '—',
         role: membership.role,
         memberCount: members.length,
+        paymentMethod: membership.payment_method || 'bKash',
+        paymentNumber: membership.payment_number || '',
+        mealCutoffTime: membership.meal_cutoff_time || '10:00',
       },
       todayBazar: todayDuty ? (todayDuty.id === user.id ? 'You' : todayDuty.full_name) : '—',
       tomorrowBazar: tomorrowDuty ? (tomorrowDuty.id === user.id ? 'You' : tomorrowDuty.full_name) : '—',
       members,
       bills,
     });
+  });
+
+  // Manager updates Mess Profile (name, payment method/number, meal cut-off)
+  router.post('/api/app/mess/profile', (req, res, body) => {
+    const { user, membership } = requireManager(req);
+    const name = String(body.name || '').trim();
+    const paymentMethod = String(body.paymentMethod || 'bKash').trim().slice(0, 30);
+    const paymentNumber = String(body.paymentNumber || '').trim().slice(0, 30);
+    const mealCutoffTime = String(body.mealCutoffTime || '10:00').trim().slice(0, 5);
+
+    if (name.length < 2 || name.length > 60) {
+      throw new HttpError(400, 'INVALID_NAME', 'Enter a mess name (2–60 characters).');
+    }
+    if (!/^\d{2}:\d{2}$/.test(mealCutoffTime)) {
+      throw new HttpError(400, 'INVALID_TIME', 'Meal cut-off must be in HH:MM format (e.g. 10:00).');
+    }
+
+    getDb().prepare(`
+      UPDATE messes
+      SET name = ?, payment_method = ?, payment_number = ?, meal_cutoff_time = ?, updated_at = ?
+      WHERE id = ?
+    `).run(name, paymentMethod, paymentNumber, mealCutoffTime, nowIso(), membership.mess_id);
+
+    logAudit({ messId: membership.mess_id, actorUserId: user.id, action: 'mess.profile_updated', metadata: { name, paymentMethod } });
+    sendJson(res, 200, { ok: true, name, paymentMethod, paymentNumber, mealCutoffTime });
   });
 
   // === CALENDAR TAB (/app/calendar) ===

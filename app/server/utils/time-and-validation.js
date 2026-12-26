@@ -1,5 +1,6 @@
-/* Asia/Dhaka date & money helpers — all authoritative server time & paisa math live here */
+/* Asia/Dhaka date, money & global DRY validation helpers */
 import { TIMEZONE } from '../config.js';
+import { HttpError } from './http.js';
 
 export function nowIso() {
   return new Date().toISOString();
@@ -87,6 +88,47 @@ export function isValidPhone(phone) {
   // Strict Bangladesh mobile number validation: 013–019 followed by 8 digits (11 total)
   const n = normalizePhone(phone);
   return /^01[3-9]\d{8}$/.test(n);
+}
+
+/* === Global DRY Validators (used across Auth, Complete Profile, Profile Edit & Account) === */
+export function assertValidFullName(raw) {
+  const name = String(raw || '').trim();
+  if (name.length < 2 || name.length > 80) {
+    throw new HttpError(400, 'INVALID_NAME', 'Enter your full name (2–80 characters).');
+  }
+  return name;
+}
+
+export function assertValidEmail(raw) {
+  const email = normalizeEmail(raw);
+  if (!isValidEmail(email)) {
+    throw new HttpError(400, 'INVALID_EMAIL', 'Enter a valid email address.');
+  }
+  return email;
+}
+
+export function assertValidPhone(raw, { required = true, label = 'Bangladesh mobile number (013–019)' } = {}) {
+  const phone = normalizePhone(raw);
+  if (!phone) {
+    if (required) throw new HttpError(400, 'INVALID_PHONE', `Enter a valid ${label}.`);
+    return '';
+  }
+  if (!isValidPhone(phone)) {
+    throw new HttpError(400, 'INVALID_PHONE', `Enter a valid ${label}, e.g. 01711-223344.`);
+  }
+  return phone;
+}
+
+export function assertValidDob(raw) {
+  const dob = String(raw || '').trim();
+  if (!isValidDateStr(dob)) {
+    throw new HttpError(400, 'INVALID_DOB', 'Enter a valid date of birth (DD / MM / YYYY).');
+  }
+  const age = computeAge(dob);
+  if (age === null || age < 5 || age > 120) {
+    throw new HttpError(400, 'INVALID_DOB', 'Please check your date of birth.');
+  }
+  return { dob, age };
 }
 
 export function normalizeMessCode(code) {

@@ -21,7 +21,7 @@ export async function getFirebaseClients() {
     const [
       { initializeApp },
       { getAuth, GoogleAuthProvider, signInWithPopup },
-      { getFirestore },
+      { getFirestore, doc, setDoc, serverTimestamp },
     ] = await Promise.all([
       import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js'),
       import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js'),
@@ -30,7 +30,7 @@ export async function getFirebaseClients() {
     const app = initializeApp(FIREBASE_CONFIG);
     const auth = getAuth(app);
     const db = getFirestore(app);
-    return { app, auth, db, GoogleAuthProvider, signInWithPopup };
+    return { app, auth, db, GoogleAuthProvider, signInWithPopup, doc, setDoc, serverTimestamp };
   })();
   return firebaseAppPromise;
 }
@@ -41,5 +41,49 @@ export async function signInWithGooglePopup() {
   provider.setCustomParameters({ prompt: 'select_account' });
   const cred = await signInWithPopup(auth, provider);
   const idToken = await cred.user.getIdToken();
-  return { idToken, email: cred.user.email, displayName: cred.user.displayName };
+  return { idToken, uid: cred.user.uid, email: cred.user.email, displayName: cred.user.displayName };
+}
+
+export async function syncUserToFirestore(user) {
+  try {
+    const { auth, db, doc, setDoc, serverTimestamp } = await getFirebaseClients();
+    const fbUser = auth.currentUser;
+    if (!fbUser || !user?.email) return;
+    await setDoc(doc(db, 'users', fbUser.uid), {
+      appUserId: user.id || null,
+      fullName: user.fullName || fbUser.displayName || '',
+      email: user.email,
+      phone: user.phone || null,
+      dateOfBirth: user.dateOfBirth || null,
+      bloodGroup: user.bloodGroup || null,
+      address: user.address || null,
+      profileComplete: Boolean(user.profileComplete),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
+  } catch {
+    // Non-blocking: never break primary flow if Firestore is offline
+  }
+}
+
+export async function syncMessToFirestore(mess) {
+  try {
+    const { auth, db, doc, setDoc, serverTimestamp } = await getFirebaseClients();
+    const fbUser = auth.currentUser;
+    if (!fbUser || !mess?.id) return;
+    await setDoc(doc(db, 'messes', mess.id), {
+      name: mess.name,
+      uniqueCode: mess.uniqueCode,
+      createdBy: fbUser.uid,
+      status: 'active',
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
+    await setDoc(doc(db, 'messes', mess.id, 'members', fbUser.uid), {
+      role: 'manager',
+      status: 'active',
+      joinedAt: serverTimestamp(),
+    }, { merge: true });
+  } catch {
+    // Non-blocking
+  }
 }

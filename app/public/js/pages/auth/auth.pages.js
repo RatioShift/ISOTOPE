@@ -1,9 +1,9 @@
 /* Auth & Onboarding pages (Page tree sections 0 & 1) */
 import { api, state, refreshSession } from '../../core/api.js';
-import { signInWithGooglePopup } from '../../core/firebase.js';
+import { signInWithGooglePopup, syncUserToFirestore } from '../../core/firebase.js';
 import { navigate } from '../../core/router.js';
 import { icon } from '../../ui/icons.js';
-import { esc, formatCountdown } from '../../ui/format.js';
+import { esc, formatCountdown, validateClientFields } from '../../ui/format.js';
 import {
   authLayout, isotopeHeroAuthLayout, googleLogoSvg, splitPasswordField,
   passwordField, noticeBox, bindGlobalUiHelpers, showToast,
@@ -123,6 +123,7 @@ export function renderLogin() {
       if (state.features?.realGoogleAuth) {
         const g = await signInWithGooglePopup();
         res = await api('/api/auth/google', { method: 'POST', body: { idToken: g.idToken } });
+        syncUserToFirestore(res.user);
       } else {
         const email = prompt('Demo Google account email (use a new email to see /complete-profile):', 'google.new@isotope.local');
         if (!email) return;
@@ -385,6 +386,16 @@ export function renderSignup() {
       dateOfBirth: body.dateOfBirth,
       acceptedTerms: body.acceptedTerms,
     };
+    const clientErr = validateClientFields({
+      fullName: body.fullName,
+      phone: body.phone,
+      email: body.email,
+      dateOfBirth: body.dateOfBirth,
+    });
+    if (clientErr) {
+      errBox.innerHTML = noticeBox('danger', clientErr);
+      return;
+    }
     try {
       const res = await api('/api/auth/signup', { method: 'POST', body });
       state.user = res.user; state.csrfToken = res.csrfToken;
@@ -482,51 +493,60 @@ export async function renderVerifyEmail() {
   return () => countdown.stop();
 }
 
-/* === /complete-profile (Google signup) === */
+/* === /complete-profile (Google signup — uses exact same Isotope Hero + custom DOB picker) === */
 export function renderCompleteProfile() {
   if (!state.user) return navigate('/login', { replace: true });
-  root().innerHTML = authLayout({
-    title: 'Complete your profile',
-    subtitle: 'Google did not share your mobile number or date of birth. We need these to finish setup.',
+  root().innerHTML = isotopeHeroAuthLayout({
+    title: t('complete_profile_title'),
+    subtitle: t('complete_profile_sub'),
     body: `
-      <div class="iso-card auth-card">
-        <div id="cp-err"></div>
-        <form id="cp-form" class="stack">
-          <div class="field-group">
-            <label class="field-label" for="cp-name">Full name</label>
-            <input class="iso-field" id="cp-name" value="${esc(state.user.fullName)}" required>
-          </div>
-          <div class="field-group">
-            <label class="field-label" for="cp-phone">Mobile number</label>
-            <input class="iso-field" id="cp-phone" type="tel" value="${esc(state.user.phone || '')}" placeholder="01711-223344" required>
-          </div>
-          <div class="field-group">
-            <label class="field-label" for="cp-dob">Date of birth</label>
-            <input class="iso-field" id="cp-dob" type="date" value="${esc(state.user.dateOfBirth || '')}" required>
-          </div>
-          <button type="submit" class="iso-btn iso-btn--primary iso-btn--block iso-act">Save & continue</button>
-        </form>
-      </div>
+      <div id="cp-err"></div>
+      <form id="cp-form" class="stack-sm" novalidate style="gap:var(--space-3);">
+        <div class="field-group">
+          <label class="field-label" for="cp-name">${t('full_name')}</label>
+          <input class="iso-field" id="cp-name" value="${esc(state.user.fullName)}" required>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="cp-phone">${t('mobile')}</label>
+          <input class="iso-field" id="cp-phone" type="tel" inputmode="tel" value="${esc(state.user.phone || '')}" placeholder="01711-223344" required>
+        </div>
+        ${buildDobPicker(state.user.dateOfBirth || '')}
+        <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act" style="margin-top:var(--space-1);">${t('save_continue')}</button>
+      </form>
     `,
   });
   bindGlobalUiHelpers();
+  const cleanupDob = bindDobPicker();
+
   document.getElementById('cp-form').onsubmit = async (e) => {
     e.preventDefault();
+    const errBox = document.getElementById('cp-err');
+    errBox.innerHTML = '';
+    const d = document.getElementById('su-dob-day').value.trim().padStart(2, '0');
+    const m = document.getElementById('su-dob-month').value.trim().padStart(2, '0');
+    const y = document.getElementById('su-dob-year').value.trim();
+    const dateOfBirth = (y.length === 4 && Number(m) >= 1 && Number(m) <= 12 && Number(d) >= 1 && Number(d) <= 31)
+      ? `${y}-${m}-${d}` : '';
+    const payload = {
+      fullName: document.getElementById('cp-name').value.trim(),
+      phone: document.getElementById('cp-phone').value.trim(),
+      dateOfBirth,
+    };
+    const clientErr = validateClientFields(payload);
+    if (clientErr) {
+      errBox.innerHTML = noticeBox('danger', clientErr);
+      return;
+    }
     try {
-      const res = await api('/api/auth/complete-profile', {
-        method: 'POST',
-        body: {
-          fullName: document.getElementById('cp-name').value.trim(),
-          phone: document.getElementById('cp-phone').value.trim(),
-          dateOfBirth: document.getElementById('cp-dob').value,
-        },
-      });
+      const res = await api('/api/auth/complete-profile', { method: 'POST', body: payload });
       state.user = res.user;
+      syncUserToFirestore(res.user);
       navigate(res.nextRoute, { replace: true });
     } catch (err) {
-      document.getElementById('cp-err').innerHTML = noticeBox('danger', err.message);
+      errBox.innerHTML = noticeBox('danger', err.message);
     }
   };
+  return cleanupDob;
 }
 
 /* === /guardian-consent (Under-18, PDPA 2026) === */
