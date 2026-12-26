@@ -88,11 +88,12 @@ export function securityHeaders(isHttps = false) {
   const h = {
     'Content-Security-Policy': [
       "default-src 'self'",
-      "script-src 'self'",
+      "script-src 'self' https://www.gstatic.com https://apis.google.com",
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data:",
+      "img-src 'self' data: https://*.googleusercontent.com",
       "font-src 'self'",
-      "connect-src 'self'",
+      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com",
+      "frame-src 'self' https://isotope-mess.firebaseapp.com https://accounts.google.com",
       "object-src 'none'",
       "base-uri 'self'",
       "frame-ancestors 'none'",

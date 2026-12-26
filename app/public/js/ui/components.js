@@ -1,7 +1,7 @@
 /* Reusable UI primitives — DRY components matching Isotope v4 Four Cells */
 import { icon } from './icons.js';
 import { esc, formatDateTime } from './format.js';
-import { api } from '../core/api.js';
+import { api, state } from '../core/api.js';
 import { getLang, setLang, langToggleBtn } from './i18n.js';
 
 export function getTheme() {
@@ -123,6 +123,7 @@ export function openDialog(html, onBind) {
 }
 
 export function devOutboxButton() {
+  if (!state.features?.demoMode) return '';
   return `<button type="button" class="dev-pill iso-act" data-open-outbox title="Inspect simulated verification codes & emails">${icon('inbox', 'icon-xs')}<span>Dev Email Outbox</span></button>`;
 }
 

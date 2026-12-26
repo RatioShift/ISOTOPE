@@ -12,6 +12,7 @@ export const state = {
   pendingResetToken: '',
   pendingResetMethods: { passkey: false, totp: false },
   signupDraft: null,
+  features: { demoMode: false, realGoogleAuth: false },
 };
 
 export class ApiError extends Error {
@@ -56,6 +57,7 @@ export async function api(path, { method = 'GET', body = undefined } = {}) {
 export async function refreshSession() {
   try {
     const res = await api('/api/auth/me');
+    if (res.features) state.features = res.features;
     if (res.authenticated) {
       state.user = res.user;
       state.csrfToken = res.csrfToken;

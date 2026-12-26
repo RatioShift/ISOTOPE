@@ -6,9 +6,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const APP_ROOT = path.resolve(__dirname, '..');
 export const PUBLIC_DIR = path.join(APP_ROOT, 'public');
 export const DATA_DIR = path.join(__dirname, 'data');
-export const IS_PROD = process.env.NODE_ENV === 'production';
+export const IS_PROD = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
 export const IS_VERCEL = Boolean(process.env.VERCEL);
 export const APP_ENV = process.env.ISOTOPE_ENV || (IS_PROD ? 'production' : 'development');
+export const FIREBASE_WEB_API_KEY = process.env.FIREBASE_WEB_API_KEY || 'AIzaSyBfhHm2mK2HK8WT7_BC_FXWQfa2iLzgvKM';
 export const DB_PATH = process.env.ISOTOPE_DB_PATH
   || (IS_VERCEL
     ? '/tmp/isotope.db'

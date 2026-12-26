@@ -7,7 +7,7 @@ import {
   authLayout, brandLockup, themeToggleBtn, getTheme, setTheme, devOutboxButton,
   passwordField, noticeBox, bindGlobalUiHelpers, showToast,
 } from '../../ui/components.js';
-import { getLang, setLang, t } from '../../ui/i18n.js';
+import { getLang, setLang, langToggleBtn, t } from '../../ui/i18n.js';
 
 const root = () => document.getElementById('root');
 
@@ -20,12 +20,13 @@ export function hubShell(content, { showBack = false, backHref = '/hub', title =
           : brandLockup({ href: '/hub' })}
         ${title ? `<strong class="t-title-md">${esc(title)}</strong>` : ''}
         <div class="hub-nav__actions">
+          ${langToggleBtn()}
           ${!showBack
-            ? `<a href="/app/notifications" data-link class="iso-icon-btn iso-act" aria-label="Notifications" title="Notifications">
+            ? `<a href="/app/notifications" data-link class="iso-icon-btn iso-act" aria-label="${t('notifications')}" title="${t('notifications')}">
                  ${icon('bell', 'icon-sm')}
                  ${unreadNotifs > 0 ? `<span class="notif-dot">${unreadNotifs > 9 ? '9+' : unreadNotifs}</span>` : ''}
                </a>
-               <a href="/account/settings" data-link class="iso-icon-btn iso-act" aria-label="Profile & settings" title="Profile & settings">${icon('settings', 'icon-sm')}</a>`
+               <a href="/account/settings" data-link class="iso-icon-btn iso-act" aria-label="${t('settings_title')}" title="${t('settings_title')}">${icon('settings', 'icon-sm')}</a>`
             : `<span style="width:2.5rem;" aria-hidden="true"></span>`}
         </div>
       </div>
@@ -41,13 +42,13 @@ function hubHeaderRow(u, subtitle) {
   return `
     <section class="hub-top-row">
       <div class="hub-welcome">
-        <h1 class="hub-welcome__title">Welcome, ${esc(firstName)}</h1>
+        <h1 class="hub-welcome__title">${t('welcome')}, ${esc(firstName)}</h1>
         <p class="hub-welcome__sub truncate">${esc(subtitle)}</p>
       </div>
       <div class="hub-avatar-lg" aria-hidden="true">${esc(initial)}</div>
     </section>
     <a href="/onboarding/profile" data-link class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act" style="min-height:2.75rem;">
-      ${icon('user', 'icon-xs')}<span>Edit profile &amp; email</span>
+      ${icon('user', 'icon-xs')}<span>${t('edit_profile_email')}</span>
     </a>
   `;
 }
@@ -74,20 +75,20 @@ export async function renderAccountSettings() {
       </div>
     </section>
 
-    <p class="settings-group-label">Account</p>
+    <p class="settings-group-label">${t('account')}</p>
     <div class="list-group">
       <a class="iso-row iso-act" href="/onboarding/profile" data-link>
-        ${icon('user', 'icon-sm')}<span>Manage Profile &amp; Email</span>${icon('chevron-right', 'icon-sm')}
+        ${icon('user', 'icon-sm')}<span>${t('edit_profile_email')}</span>${icon('chevron-right', 'icon-sm')}
       </a>
       <a class="iso-row iso-act" href="/account/mess-history" data-link>
-        ${icon('history', 'icon-sm')}<span>Mess History</span>${icon('chevron-right', 'icon-sm')}
+        ${icon('history', 'icon-sm')}<span>${t('mess_history_title')}</span>${icon('chevron-right', 'icon-sm')}
       </a>
       <a class="iso-row iso-act" href="/account/security" data-link>
-        ${icon('shield', 'icon-sm')}<span>Password &amp; Security</span>${icon('chevron-right', 'icon-sm')}
+        ${icon('shield', 'icon-sm')}<span>${t('account_security_title')}</span>${icon('chevron-right', 'icon-sm')}
       </a>
     </div>
 
-    <p class="settings-group-label">Preferences</p>
+    <p class="settings-group-label">${t('preferences')}</p>
     <div class="list-group">
       <button type="button" class="iso-row iso-act" id="st-theme-row">
         ${icon(isDark ? 'moon' : 'sun', 'icon-sm')}
@@ -100,24 +101,24 @@ export async function renderAccountSettings() {
         <span class="row-wrap" style="gap:6px;"><span class="t-caption muted">${getLang() === 'bn' ? 'বাংলা' : 'English'}</span>${icon('chevron-right', 'icon-sm')}</span>
       </button>
       <a class="iso-row iso-act" href="/app/notifications" data-link>
-        ${icon('bell', 'icon-sm')}<span>Notifications</span>${icon('chevron-right', 'icon-sm')}
+        ${icon('bell', 'icon-sm')}<span>${t('notifications')}</span>${icon('chevron-right', 'icon-sm')}
       </a>
     </div>
 
-    <p class="settings-group-label">Support &amp; Legal</p>
+    <p class="settings-group-label">${t('support_legal')}</p>
     <div class="list-group">
       <a class="iso-row iso-act" href="/privacy" data-link>
-        ${icon('file-text', 'icon-sm')}<span>Privacy Policy</span>${icon('chevron-right', 'icon-sm')}
+        ${icon('file-text', 'icon-sm')}<span>${t('privacy')}</span>${icon('chevron-right', 'icon-sm')}
       </a>
       <a class="iso-row iso-act" href="/terms" data-link>
-        ${icon('file-text', 'icon-sm')}<span>Terms of Service</span>${icon('chevron-right', 'icon-sm')}
+        ${icon('file-text', 'icon-sm')}<span>${t('terms')}</span>${icon('chevron-right', 'icon-sm')}
       </a>
     </div>
 
     <button type="button" id="st-logout" class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act" style="margin-top:var(--space-2);">
-      ${icon('logout', 'icon-sm')}<span>Sign out</span>
+      ${icon('logout', 'icon-sm')}<span>${t('sign_out')}</span>
     </button>
-  `, { showBack: true, backHref: '/hub', title: 'Profile & Settings' });
+  `, { showBack: true, backHref: '/hub', title: t('settings_title') });
 
   bindGlobalUiHelpers();
   document.getElementById('st-theme-row').onclick = () => {
@@ -165,14 +166,14 @@ export async function renderHub() {
         </div>
         ${m.pendingLeave ? `<p class="t-caption" style="background:rgba(255,255,255,0.16);padding:8px 12px;border-radius:10px;">Leave pending (last day: ${esc(m.pendingLeave.last_day)})</p>` : ''}
         <div class="grid-two">
-          <a href="/app/home" data-link class="iso-btn iso-btn--open iso-act">Open mess</a>
-          <a href="/mess/leave" data-link class="iso-btn iso-btn--leave iso-act">Leave</a>
+          <a href="/app/home" data-link class="iso-btn iso-btn--open iso-act">${t('open_mess')}</a>
+          <a href="/mess/leave" data-link class="iso-btn iso-btn--leave iso-act">${t('leave')}</a>
         </div>
       </section>
 
       <div class="hub-cta-stack">
-        <a href="/mess/join" data-link class="iso-btn iso-btn--secondary iso-btn--block iso-act">Join a mess</a>
-        <a href="/mess/create" data-link class="iso-btn iso-btn--secondary iso-btn--block iso-act">Create new mess</a>
+        <a href="/mess/join" data-link class="iso-btn iso-btn--secondary iso-btn--block iso-act">${t('join_mess')}</a>
+        <a href="/mess/create" data-link class="iso-btn iso-btn--secondary iso-btn--block iso-act">${t('create_new_mess')}</a>
       </div>
     `, { unreadNotifs: data.unreadNotifs || 0 });
     bindGlobalUiHelpers();
@@ -210,8 +211,8 @@ export async function renderHub() {
     </div>`;
   } else {
     statusCard = `<section class="hub-empty-card">
-      <strong class="t-title-md" style="color:#FFFFFF;">No active mess yet</strong>
-      <p class="t-caption">Join your roommates with a Mess ID or set up a fresh space in under a minute.</p>
+      <strong class="t-title-md" style="color:#FFFFFF;">${t('no_active_mess')}</strong>
+      <p class="t-caption">${t('no_active_mess_sub')}</p>
     </section>`;
   }
 
@@ -219,10 +220,10 @@ export async function renderHub() {
     ${hubHeaderRow(u, u.email)}
     ${statusCard}
     <div class="hub-cta-stack">
-      <a href="/mess/join" data-link class="iso-btn iso-btn--primary iso-btn--block iso-act">Join a mess</a>
-      <a href="/mess/create" data-link class="iso-btn iso-btn--secondary iso-btn--block iso-act">Create new mess</a>
+      <a href="/mess/join" data-link class="iso-btn iso-btn--primary iso-btn--block iso-act">${t('join_mess')}</a>
+      <a href="/mess/create" data-link class="iso-btn iso-btn--secondary iso-btn--block iso-act">${t('create_new_mess')}</a>
     </div>
-    <p class="t-caption muted text-center">Demo mess: <strong>GREEN-26</strong> · password <strong>greenhouse-join-2026</strong></p>
+    ${state.features?.demoMode ? `<p class="t-caption muted text-center">Demo mess: <strong>GREEN-26</strong> · password <strong>greenhouse-join-2026</strong></p>` : ''}
   `, { unreadNotifs: data.unreadNotifs || 0 });
   bindGlobalUiHelpers();
 

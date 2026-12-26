@@ -1,6 +1,6 @@
 /* Auth & Onboarding routes (Page tree sections 0 & 1) */
 import { getDb, withTransaction } from '../db/index.js';
-import { SECURITY } from '../config.js';
+import { SECURITY, IS_PROD, FIREBASE_WEB_API_KEY } from '../config.js';
 import { hashPassword, verifyPassword, randomId } from '../utils/crypto.js';
 import { verifyTotp } from '../utils/totp.js';
 import {
@@ -39,13 +39,18 @@ function safeUserPayload(user, csrfToken) {
 }
 
 export function registerAuthRoutes(router) {
-  // Entry session check
+  // Entry session check (also tells client whether demo/dev helpers are allowed)
   router.get('/api/auth/me', (req, res) => {
+    const features = {
+      demoMode: !IS_PROD,
+      realGoogleAuth: IS_PROD,
+    };
     if (!req.auth) {
-      return sendJson(res, 200, { authenticated: false, nextRoute: '/login' });
+      return sendJson(res, 200, { authenticated: false, nextRoute: '/login', features });
     }
     return sendJson(res, 200, {
       authenticated: true,
+      features,
       ...safeUserPayload(req.auth.user, req.auth.session.csrfToken),
     });
   });
@@ -199,14 +204,46 @@ export function registerAuthRoutes(router) {
     sendJson(res, 200, { authenticated: true, ...safeUserPayload(userObj, csrfToken) }, { 'Set-Cookie': cookie });
   });
 
-  // Google Sign-In (demo server-verified OAuth simulation — highlights /complete-profile for new Google users!)
-  router.post('/api/auth/google', (req, res, body) => {
+  // Google Sign-In
+  // - Production: verifies real Firebase Auth ID token via Google Identity Toolkit
+  // - Development: accepts demo email simulation when idToken is omitted
+  router.post('/api/auth/google', async (req, res, body) => {
     const ip = getClientIp(req);
     checkRateLimit(`oauth:${ip}`, { max: 15, windowMs: 15 * 60 * 1000 });
-    const email = normalizeEmail(body.email || 'google.demo@isotope.local');
-    const fullName = String(body.fullName || 'Google User').trim();
-    if (!isValidEmail(email)) throw new HttpError(400, 'INVALID_EMAIL', 'Provide a valid Google account email.');
-    const googleSub = `goog_${email}`;
+
+    let email = '';
+    let fullName = '';
+    let googleSub = '';
+
+    if (body.idToken) {
+      const verifyRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(FIREBASE_WEB_API_KEY)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: String(body.idToken) }),
+        }
+      );
+      if (!verifyRes.ok) {
+        throw new HttpError(401, 'GOOGLE_TOKEN_INVALID', 'Could not verify your Google sign-in token.');
+      }
+      const lookup = await verifyRes.json();
+      const fbUser = lookup?.users?.[0];
+      if (!fbUser?.email || !fbUser?.localId) {
+        throw new HttpError(401, 'GOOGLE_TOKEN_INVALID', 'Invalid Google account payload.');
+      }
+      email = normalizeEmail(fbUser.email);
+      fullName = String(fbUser.displayName || email.split('@')[0]).trim();
+      googleSub = `fb_${fbUser.localId}`;
+    } else {
+      if (IS_PROD) {
+        throw new HttpError(401, 'GOOGLE_TOKEN_REQUIRED', 'Google authentication token is required in production.');
+      }
+      email = normalizeEmail(body.email || 'google.demo@isotope.local');
+      fullName = String(body.fullName || 'Google User').trim();
+      if (!isValidEmail(email)) throw new HttpError(400, 'INVALID_EMAIL', 'Provide a valid Google account email.');
+      googleSub = `goog_${email}`;
+    }
 
     const db = getDb();
     let userRow = db.prepare('SELECT * FROM users WHERE google_sub = ? OR email = ?').get(googleSub, email);

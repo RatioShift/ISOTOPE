@@ -20,7 +20,7 @@ export async function getFirebaseClients() {
   firebaseAppPromise = (async () => {
     const [
       { initializeApp },
-      { getAuth },
+      { getAuth, GoogleAuthProvider, signInWithPopup },
       { getFirestore },
     ] = await Promise.all([
       import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js'),
@@ -30,7 +30,16 @@ export async function getFirebaseClients() {
     const app = initializeApp(FIREBASE_CONFIG);
     const auth = getAuth(app);
     const db = getFirestore(app);
-    return { app, auth, db };
+    return { app, auth, db, GoogleAuthProvider, signInWithPopup };
   })();
   return firebaseAppPromise;
+}
+
+export async function signInWithGooglePopup() {
+  const { auth, GoogleAuthProvider, signInWithPopup } = await getFirebaseClients();
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  const cred = await signInWithPopup(auth, provider);
+  const idToken = await cred.user.getIdToken();
+  return { idToken, email: cred.user.email, displayName: cred.user.displayName };
 }

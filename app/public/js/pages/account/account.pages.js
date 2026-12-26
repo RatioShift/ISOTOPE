@@ -6,6 +6,7 @@ import { esc, formatTaka, formatDateTime, formatDate } from '../../ui/format.js'
 import {
   authLayout, passwordField, noticeBox, bindGlobalUiHelpers, showToast,
 } from '../../ui/components.js';
+import { t } from '../../ui/i18n.js';
 
 const root = () => document.getElementById('root');
 
@@ -21,7 +22,7 @@ export function renderProfileEdit() {
     <header class="hub-nav">
       <div class="hub-nav__inner">
         <a class="iso-icon-btn iso-act" href="${esc(backHref)}" data-link aria-label="Back">${icon('arrow-left', 'icon-sm')}</a>
-        <strong class="t-title-md">Edit profile</strong>
+        <strong class="t-title-md">${t('edit_profile_title')}</strong>
         <span style="width:2.5rem;" aria-hidden="true"></span>
       </div>
     </header>
@@ -99,7 +100,7 @@ export function renderProfileEdit() {
           </div>
         </div>
 
-        <button type="submit" class="iso-btn iso-btn--primary iso-btn--pill iso-btn--block iso-act" style="min-height:3.125rem;">Save profile</button>
+        <button type="submit" class="iso-btn iso-btn--primary iso-btn--pill iso-btn--block iso-act" style="min-height:3.125rem;">${t('save_profile')}</button>
       </form>
 
       <p class="settings-group-label">Account email (verified)</p>
@@ -328,7 +329,7 @@ export async function renderAccountSecurity() {
       box.innerHTML = `
         <p class="t-caption secondary">Add this key manually in Google Authenticator (TOTP, 6 digits, 30s):</p>
         <code class="t-amount num" style="background:var(--bg-surface-subtle);padding:var(--space-2) var(--space-3);border-radius:var(--radius-chip);word-break:break-all;">${esc(res.secret)}</code>
-        <p class="t-caption muted">Local demo live code right now: <strong class="num">${esc(res.currentDemoCode)}</strong></p>
+        ${state.features?.demoMode ? `<p class="t-caption muted">Local demo live code right now: <strong class="num">${esc(res.currentDemoCode)}</strong></p>` : ''}
         <input class="iso-field t-kpi text-center num" id="sec-totp-code" maxlength="6" inputmode="numeric" placeholder="000000">
         <button type="button" id="sec-totp-confirm" class="iso-btn iso-btn--primary iso-act">Confirm &amp; enable 2FA</button>
       `;

@@ -1,5 +1,6 @@
 /* Auth & Onboarding pages (Page tree sections 0 & 1) */
 import { api, state, refreshSession } from '../../core/api.js';
+import { signInWithGooglePopup } from '../../core/firebase.js';
 import { navigate } from '../../core/router.js';
 import { icon } from '../../ui/icons.js';
 import { esc, formatCountdown } from '../../ui/format.js';
@@ -75,7 +76,7 @@ export function renderLogin() {
         <p>${t('new_here')} <a href="/signup" data-link>${t('create_account_link')}</a></p>
       </div>
     `,
-    afterCard: `
+    afterCard: state.features?.demoMode ? `
       <details class="demo-drawer">
         <summary><span>Demo accounts (quick fill)</span>${icon('chevron-right', 'icon-xs')}</summary>
         <div class="demo-drawer__body row-wrap">
@@ -84,19 +85,21 @@ export function renderLogin() {
           <button type="button" class="iso-chip iso-act" data-demo="new@isotope.local|new member account 2026">No mess (Hub)</button>
         </div>
       </details>
-    `,
+    ` : '',
   });
   bindGlobalUiHelpers();
 
   const errBox = document.getElementById('login-err');
-  document.querySelectorAll('[data-demo]').forEach((btn) => {
-    btn.onclick = () => {
-      const [id, pw] = btn.dataset.demo.split('|');
-      document.getElementById('login-id').value = id;
-      document.getElementById('login-pw').value = pw;
-      errBox.innerHTML = '';
-    };
-  });
+  if (state.features?.demoMode) {
+    document.querySelectorAll('[data-demo]').forEach((btn) => {
+      btn.onclick = () => {
+        const [id, pw] = btn.dataset.demo.split('|');
+        document.getElementById('login-id').value = id;
+        document.getElementById('login-pw').value = pw;
+        errBox.innerHTML = '';
+      };
+    });
+  }
 
   document.getElementById('login-form').onsubmit = async (e) => {
     e.preventDefault();
@@ -115,14 +118,20 @@ export function renderLogin() {
 
   document.getElementById('btn-google').onclick = async () => {
     errBox.innerHTML = '';
-    const email = prompt('Demo Google account email (use a new email to see /complete-profile):', 'google.new@isotope.local');
-    if (!email) return;
     try {
-      const res = await api('/api/auth/google', { method: 'POST', body: { email, fullName: email.split('@')[0].replace(/[._]/g, ' ') } });
+      let res;
+      if (state.features?.realGoogleAuth) {
+        const g = await signInWithGooglePopup();
+        res = await api('/api/auth/google', { method: 'POST', body: { idToken: g.idToken } });
+      } else {
+        const email = prompt('Demo Google account email (use a new email to see /complete-profile):', 'google.new@isotope.local');
+        if (!email) return;
+        res = await api('/api/auth/google', { method: 'POST', body: { email, fullName: email.split('@')[0].replace(/[._]/g, ' ') } });
+      }
       state.user = res.user; state.csrfToken = res.csrfToken; state.membership = res.membership;
       navigate(res.nextRoute, { replace: true });
     } catch (err) {
-      errBox.innerHTML = noticeBox('danger', err.message);
+      errBox.innerHTML = noticeBox('danger', err.message || 'Google sign-in failed.');
     }
   };
 }
@@ -139,9 +148,9 @@ function authStepBar(activeStep = 1) {
     return `<span class="auth-step ${cls}"><span class="auth-step__dot">${dot}</span><span>${label}</span></span>`;
   };
   return `<div class="auth-steps" aria-label="Signup progress">
-    ${step(1, 'Account')}
+    ${step(1, t('step_account'))}
     <span class="auth-step__line ${activeStep > 1 ? 'is-done' : ''}" aria-hidden="true"></span>
-    ${step(2, 'Verify')}
+    ${step(2, t('step_verify'))}
   </div>`;
 }
 
@@ -309,8 +318,8 @@ export function renderSignup() {
   if (!Object.keys(draft).length) state.signupDraft = null;
 
   root().innerHTML = isotopeHeroAuthLayout({
-    title: 'Create an account',
-    subtitle: 'Shared bills and meals, kept clear',
+    title: t('create_account_title'),
+    subtitle: t('create_account_sub'),
     backHref: '/login',
     body: `
       ${authStepBar(1)}
@@ -318,34 +327,34 @@ export function renderSignup() {
       <form id="signup-form" class="stack-sm" novalidate style="gap:var(--space-3);">
         <div class="grid-two" style="gap:var(--space-2);">
           <div class="field-group">
-            <label for="su-name" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">Full name</label>
-            <input class="iso-field" id="su-name" name="fullName" type="text" autocomplete="name" placeholder="Full name" value="${esc(draft.fullName || '')}" required>
+            <label for="su-name" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">${t('full_name')}</label>
+            <input class="iso-field" id="su-name" name="fullName" type="text" autocomplete="name" placeholder="${t('full_name')}" value="${esc(draft.fullName || '')}" required>
           </div>
           <div class="field-group">
-            <label for="su-phone" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">Mobile number</label>
-            <input class="iso-field" id="su-phone" name="phone" type="tel" inputmode="tel" placeholder="Mobile" value="${esc(draft.phone || '')}" required>
+            <label for="su-phone" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">${t('mobile')}</label>
+            <input class="iso-field" id="su-phone" name="phone" type="tel" inputmode="tel" placeholder="${t('mobile')}" value="${esc(draft.phone || '')}" required>
           </div>
         </div>
         <div class="field-group">
-          <label for="su-email" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">Email address</label>
-          <input class="iso-field" id="su-email" name="email" type="email" autocomplete="email" placeholder="Email" value="${esc(draft.email || '')}" required>
+          <label for="su-email" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">${t('email')}</label>
+          <input class="iso-field" id="su-email" name="email" type="email" autocomplete="email" placeholder="${t('email')}" value="${esc(draft.email || '')}" required>
         </div>
         ${splitPasswordField({
           id: 'su-pw',
           name: 'password',
-          label: 'Password (8+ mixed chars)',
+          label: t('password'),
           autocomplete: 'new-password',
-          placeholder: 'Password (8+ chars, e.g. Dhaka@26)',
+          placeholder: t('pw_placeholder'),
         })}
         ${buildDobPicker(draft.dateOfBirth || '')}
         <div class="terms-row">
-          <input type="checkbox" id="su-terms" ${draft.acceptedTerms ? 'checked' : ''} required aria-label="Agree to Terms and Privacy Policy">
-          <span class="t-caption secondary">I agree to the <a href="/terms" data-link style="text-decoration:underline;">Terms</a> and <a href="/privacy" data-link style="text-decoration:underline;">Privacy Policy</a>.</span>
+          <input type="checkbox" id="su-terms" ${draft.acceptedTerms ? 'checked' : ''} required aria-label="${t('agree_prefix')}">
+          <span class="t-caption secondary">${t('agree_prefix')} <a href="/terms" data-link style="text-decoration:underline;">${t('terms')}</a> ${t('and')} <a href="/privacy" data-link style="text-decoration:underline;">${t('privacy')}</a>.</span>
         </div>
-        <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act">Create account</button>
+        <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act">${t('create_account_btn')}</button>
       </form>
       <div class="auth-links">
-        <p>Have an account? <a href="/login" data-link>Log in here</a></p>
+        <p>${t('have_account')} <a href="/login" data-link>${t('log_in_here')}</a></p>
       </div>
     `,
   });
@@ -395,12 +404,12 @@ export async function renderVerifyEmail() {
   try { status = await api('/api/auth/verify-email/status'); } catch { /* ignore */ }
 
   root().innerHTML = isotopeHeroAuthLayout({
-    title: 'Verify your email',
+    title: t('verify_email_title'),
     subtitle: status.email,
     backHref: '/signup',
     body: `
       ${authStepBar(2)}
-      <p class="t-caption secondary text-center">Enter the 6-digit code we sent to your email. Check spam if it arrives late.</p>
+      <p class="t-caption secondary text-center">${t('verify_email_help')}</p>
       <div class="otp-timer-row">
         <span class="otp-timer" id="ve-expiry">03:00</span>
       </div>
@@ -410,14 +419,14 @@ export async function renderVerifyEmail() {
           <label for="ve-code" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">6-digit code</label>
           <input class="iso-field t-kpi text-center num" id="ve-code" type="text" inputmode="numeric" maxlength="6" placeholder="000000" required>
         </div>
-        <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act">Verify email</button>
+        <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act">${t('verify_email_btn')}</button>
       </form>
       <div class="row-between">
-        <button type="button" id="ve-resend" class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.75rem;">Resend code</button>
-        <button type="button" id="ve-change-email" class="iso-btn iso-btn--quiet iso-act">Change email</button>
+        <button type="button" id="ve-resend" class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.75rem;">${t('resend_code')}</button>
+        <button type="button" id="ve-change-email" class="iso-btn iso-btn--quiet iso-act">${t('change_email')}</button>
       </div>
       <div class="auth-links">
-        <p><button type="button" id="ve-back-signup" class="iso-btn iso-btn--quiet iso-act" style="min-height:auto;padding:0;">Back to sign up</button></p>
+        <p><button type="button" id="ve-back-signup" class="iso-btn iso-btn--quiet iso-act" style="min-height:auto;padding:0;">${t('back_to_signup')}</button></p>
       </div>
     `,
   });
@@ -585,20 +594,20 @@ export async function renderGuardianConsent({ query }) {
 /* === /forgot-password (Check email existence first — NO "Try another way" here) === */
 export function renderForgotPassword() {
   root().innerHTML = isotopeHeroAuthLayout({
-    title: 'Reset password',
-    subtitle: 'Enter your email to check your account',
+    title: t('reset_pw_title'),
+    subtitle: t('reset_pw_sub'),
     backHref: '/login',
     body: `
       <div id="fp-msg"></div>
       <form id="fp-form" class="stack-sm" style="gap:var(--space-3);">
         <div class="field-group">
-          <label for="fp-email" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">Email address</label>
-          <input class="iso-field" id="fp-email" type="email" autocomplete="email" required placeholder="Email address">
+          <label for="fp-email" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">${t('email_address')}</label>
+          <input class="iso-field" id="fp-email" type="email" autocomplete="email" required placeholder="${t('email_address')}">
         </div>
-        <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act" id="fp-submit">Check</button>
+        <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act" id="fp-submit">${t('check_btn')}</button>
       </form>
       <div class="auth-links">
-        <p><a href="/login" data-link>Back to sign in</a></p>
+        <p><a href="/login" data-link>${t('back_to_signin')}</a></p>
       </div>
     `,
   });
@@ -621,7 +630,7 @@ export function renderForgotPassword() {
       if (err.code === 'ACCOUNT_NOT_FOUND') {
         msgBox.innerHTML = `<div class="notice notice--warning" role="alert">
           ${icon('circle-alert', 'icon-sm')}
-          <span>No account found with this email. <a href="/signup" data-link style="text-decoration:underline;font-weight:600;color:inherit;">Sign up instead</a></span>
+          <span>${t('no_account_found')} <a href="/signup" data-link style="text-decoration:underline;font-weight:600;color:inherit;">${t('sign_up_instead')}</a></span>
         </div>`;
       } else {
         msgBox.innerHTML = noticeBox('danger', err.message);
@@ -642,29 +651,29 @@ export function renderResetPassword() {
 
   const renderStep1VerifyCode = () => {
     const altHtml = hasAlt ? `
-      <div class="auth-or">Try another way</div>
+      <div class="auth-or">${t('try_another_way')}</div>
       <div class="stack-sm">
         ${methods.passkey ? `
           <button type="button" id="rp-alt-passkey" class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act">
-            ${icon('key', 'icon-sm')}<span>Use a Passkey instead</span>
+            ${icon('key', 'icon-sm')}<span>${t('use_passkey')}</span>
           </button>` : ''}
         ${methods.totp ? `
           <button type="button" id="rp-alt-totp-toggle" class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act">
-            ${icon('shield', 'icon-sm')}<span>Use Google Authenticator</span>
+            ${icon('shield', 'icon-sm')}<span>${t('use_totp')}</span>
           </button>
           <form id="rp-totp-form" class="stack-sm" hidden style="padding-top:var(--space-1);">
-            <input class="iso-field t-kpi text-center num" id="rp-totp-code" maxlength="6" inputmode="numeric" placeholder="6-digit app code" required>
-            <button type="submit" class="iso-btn iso-btn--primary iso-btn--pill iso-btn--block iso-act">Verify Authenticator code</button>
+            <input class="iso-field t-kpi text-center num" id="rp-totp-code" maxlength="6" inputmode="numeric" placeholder="000000" required>
+            <button type="submit" class="iso-btn iso-btn--primary iso-btn--pill iso-btn--block iso-act">${t('verify_totp_btn')}</button>
           </form>` : ''}
       </div>
     ` : '';
 
     root().innerHTML = isotopeHeroAuthLayout({
-      title: 'Verify reset code',
+      title: t('verify_reset_title'),
       subtitle: state.pendingResetEmail,
       backHref: '/forgot-password',
       body: `
-        <p class="t-caption secondary text-center">Enter the 6-digit code we sent to your email. Check spam if it arrives late.</p>
+        <p class="t-caption secondary text-center">${t('verify_email_help')}</p>
         <div class="otp-timer-row">
           <span class="otp-timer" id="rp-expiry">03:00</span>
         </div>
@@ -674,11 +683,11 @@ export function renderResetPassword() {
             <label for="rp-code" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">6-digit code</label>
             <input class="iso-field t-kpi text-center num" id="rp-code" maxlength="6" inputmode="numeric" required placeholder="000000">
           </div>
-          <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act">Verify code</button>
+          <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act">${t('verify_code_btn')}</button>
         </form>
         <div class="row-between">
-          <button type="button" id="rp-resend" class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.75rem;">Resend code</button>
-          <a href="/forgot-password" data-link class="iso-btn iso-btn--quiet iso-act">Change email</a>
+          <button type="button" id="rp-resend" class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.75rem;">${t('resend_code')}</button>
+          <a href="/forgot-password" data-link class="iso-btn iso-btn--quiet iso-act">${t('change_email')}</a>
         </div>
         ${altHtml}
       `,
@@ -766,8 +775,8 @@ export function renderResetPassword() {
 
   const renderStep2NewPassword = () => {
     root().innerHTML = isotopeHeroAuthLayout({
-      title: 'New password',
-      subtitle: 'Code verified — set a strong password',
+      title: t('new_pw_title'),
+      subtitle: t('new_pw_sub'),
       backHref: '/forgot-password',
       body: `
         <div id="rp-pw-err"></div>
@@ -775,18 +784,18 @@ export function renderResetPassword() {
           ${splitPasswordField({
             id: 'rp-pw',
             name: 'newPassword',
-            label: 'New password',
-            placeholder: 'New password (8+ chars, e.g. Dhaka@26)',
+            label: t('new_pw_title'),
+            placeholder: t('new_pw_ph'),
             autocomplete: 'new-password',
           })}
           ${splitPasswordField({
             id: 'rp-pw2',
             name: 'repeatPassword',
-            label: 'Repeat password',
-            placeholder: 'Repeat new password',
+            label: t('repeat_pw_ph'),
+            placeholder: t('repeat_pw_ph'),
             autocomplete: 'new-password',
           })}
-          <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act">Save new password</button>
+          <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act">${t('save_new_pw')}</button>
         </form>
       `,
     });

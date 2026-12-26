@@ -9,17 +9,17 @@ import {
   brandLockup, themeToggleBtn, cellGlyph, monthGlyph, noticeBox, openSheet,
   bindGlobalUiHelpers, showToast, devOutboxButton,
 } from '../../ui/components.js';
-import { langToggleBtn } from '../../ui/i18n.js';
+import { langToggleBtn, t } from '../../ui/i18n.js';
 import { hubShell } from '../hub/hub.pages.js';
 
 const root = () => document.getElementById('root');
 
 function appShell({ activeTab, title, unreadNotifs = 0, body, narrow = false }) {
   const navItems = [
-    { id: 'home', label: 'Home', ic: 'house', href: '/app/home' },
-    { id: 'mess', label: 'Mess', ic: 'users', href: '/app/mess' },
-    { id: 'cal', label: 'Calendar', ic: 'calendar-days', href: '/app/calendar' },
-    { id: 'more', label: 'More', ic: 'ellipsis', href: '/app/more' },
+    { id: 'home', label: t('nav_home'), ic: 'house', href: '/app/home' },
+    { id: 'mess', label: t('nav_mess'), ic: 'users', href: '/app/mess' },
+    { id: 'cal', label: t('nav_cal'), ic: 'calendar-days', href: '/app/calendar' },
+    { id: 'more', label: t('nav_more'), ic: 'ellipsis', href: '/app/more' },
   ];
 
   const renderSidebarLinks = () => navItems.map((it) => `
@@ -62,11 +62,11 @@ function appShell({ activeTab, title, unreadNotifs = 0, body, narrow = false }) 
     </div>
 
     <nav class="bottom-nav" aria-label="Primary navigation">
-      <a class="nav-item iso-act" href="/app/home" data-link ${activeTab === 'home' ? 'aria-current="page"' : ''}>${icon('house')}<span>Home</span></a>
-      <a class="nav-item iso-act" href="/app/mess" data-link ${activeTab === 'mess' ? 'aria-current="page"' : ''}>${icon('users')}<span>Mess</span></a>
-      <button type="button" class="iso-fab iso-act" data-open-add aria-label="Add entry">${icon('plus')}</button>
-      <a class="nav-item iso-act" href="/app/calendar" data-link ${activeTab === 'cal' ? 'aria-current="page"' : ''}>${icon('calendar-days')}<span>Calendar</span></a>
-      <a class="nav-item iso-act" href="/app/more" data-link ${activeTab === 'more' ? 'aria-current="page"' : ''}>${icon('ellipsis')}<span>More</span></a>
+      <a class="nav-item iso-act" href="/app/home" data-link ${activeTab === 'home' ? 'aria-current="page"' : ''}>${icon('house')}<span>${t('nav_home')}</span></a>
+      <a class="nav-item iso-act" href="/app/mess" data-link ${activeTab === 'mess' ? 'aria-current="page"' : ''}>${icon('users')}<span>${t('nav_mess')}</span></a>
+      <button type="button" class="iso-fab iso-act" data-open-add aria-label="${t('add_entry')}">${icon('plus')}</button>
+      <a class="nav-item iso-act" href="/app/calendar" data-link ${activeTab === 'cal' ? 'aria-current="page"' : ''}>${icon('calendar-days')}<span>${t('nav_cal')}</span></a>
+      <a class="nav-item iso-act" href="/app/more" data-link ${activeTab === 'more' ? 'aria-current="page"' : ''}>${icon('ellipsis')}<span>${t('nav_more')}</span></a>
     </nav>
     ${devOutboxButton()}
   </div>`;
@@ -552,11 +552,11 @@ export async function renderNotifications() {
   `;
 
   if (!state.membership) {
-    root().innerHTML = hubShell(body, { showBack: true, backHref: '/hub', title: 'Notifications' });
+    root().innerHTML = hubShell(body, { showBack: true, backHref: '/hub', title: t('notifications') });
     bindGlobalUiHelpers();
     return;
   }
 
-  root().innerHTML = appShell({ activeTab: 'home', title: 'Notifications', narrow: true, body });
+  root().innerHTML = appShell({ activeTab: 'home', title: t('notifications'), narrow: true, body });
   bindShellCommon(renderNotifications);
 }
