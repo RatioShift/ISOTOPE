@@ -7,7 +7,7 @@ import {
 } from '../../ui/format.js';
 import {
   brandLockup, themeToggleBtn, cellGlyph, monthGlyph, noticeBox, openSheet,
-  bindGlobalUiHelpers, showToast, devOutboxButton,
+  bindGlobalUiHelpers, showToast, devOutboxButton, avatarHtml,
 } from '../../ui/components.js';
 import { langToggleBtn, t } from '../../ui/i18n.js';
 import { hubShell } from '../hub/hub.pages.js';
@@ -87,7 +87,7 @@ function openMoreDrawer() {
     </div>
 
     <a class="drawer-profile-card iso-act" href="/account/profile" data-link data-drawer-nav>
-      <span class="av" style="width:2.75rem;height:2.75rem;">${esc(initial)}</span>
+      ${avatarHtml(u, { className: 'av', style: 'width:2.75rem;height:2.75rem;' })}
       <div style="min-width:0;">
         <strong class="t-amount truncate" style="display:block;">${esc(u.fullName || 'User')}</strong>
         <p class="t-caption muted truncate">${esc(u.email || '')}</p>

@@ -1,6 +1,6 @@
 /* Auth & Onboarding pages (Page tree sections 0 & 1) */
 import { api, state, refreshSession } from '../../core/api.js';
-import { signInWithGooglePopup, syncUserToFirestore } from '../../core/firebase.js';
+import { signInWithGooglePopup, fetchUserFromFirestore, syncUserToFirestore } from '../../core/firebase.js';
 import { navigate } from '../../core/router.js';
 import { icon } from '../../ui/icons.js';
 import { esc, formatCountdown, validateClientFields } from '../../ui/format.js';
@@ -122,7 +122,8 @@ export function renderLogin() {
       let res;
       if (state.features?.realGoogleAuth) {
         const g = await signInWithGooglePopup();
-        res = await api('/api/auth/google', { method: 'POST', body: { idToken: g.idToken } });
+        const profileSnapshot = await fetchUserFromFirestore(g.uid);
+        res = await api('/api/auth/google', { method: 'POST', body: { idToken: g.idToken, profileSnapshot } });
         syncUserToFirestore(res.user);
       } else {
         const email = prompt('Demo Google account email (use a new email to see /complete-profile):', 'google.new@isotope.local');

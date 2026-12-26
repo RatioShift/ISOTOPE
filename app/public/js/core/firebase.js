@@ -21,7 +21,7 @@ export async function getFirebaseClients() {
     const [
       { initializeApp },
       { getAuth, GoogleAuthProvider, signInWithPopup },
-      { getFirestore, doc, setDoc, serverTimestamp },
+      { getFirestore, doc, getDoc, setDoc, serverTimestamp },
     ] = await Promise.all([
       import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js'),
       import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js'),
@@ -30,9 +30,20 @@ export async function getFirebaseClients() {
     const app = initializeApp(FIREBASE_CONFIG);
     const auth = getAuth(app);
     const db = getFirestore(app);
-    return { app, auth, db, GoogleAuthProvider, signInWithPopup, doc, setDoc, serverTimestamp };
+    return { app, auth, db, GoogleAuthProvider, signInWithPopup, doc, getDoc, setDoc, serverTimestamp };
   })();
   return firebaseAppPromise;
+}
+
+export async function fetchUserFromFirestore(uid) {
+  try {
+    const { db, doc, getDoc } = await getFirebaseClients();
+    if (!uid) return null;
+    const snap = await getDoc(doc(db, 'users', uid));
+    return snap.exists() ? snap.data() : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function signInWithGooglePopup() {
@@ -41,7 +52,13 @@ export async function signInWithGooglePopup() {
   provider.setCustomParameters({ prompt: 'select_account' });
   const cred = await signInWithPopup(auth, provider);
   const idToken = await cred.user.getIdToken();
-  return { idToken, uid: cred.user.uid, email: cred.user.email, displayName: cred.user.displayName };
+  return {
+    idToken,
+    uid: cred.user.uid,
+    email: cred.user.email,
+    displayName: cred.user.displayName,
+    photoURL: cred.user.photoURL || '',
+  };
 }
 
 export async function syncUserToFirestore(user) {
@@ -54,9 +71,18 @@ export async function syncUserToFirestore(user) {
       fullName: user.fullName || fbUser.displayName || '',
       email: user.email,
       phone: user.phone || null,
+      altPhone: user.altPhone || null,
+      whatsappNumber: user.altPhone || null,
       dateOfBirth: user.dateOfBirth || null,
       bloodGroup: user.bloodGroup || null,
+      occupation: user.occupation || null,
       address: user.address || null,
+      presentAddress: user.address || null,
+      permanentAddress: user.permanentAddress || null,
+      emergencyContactName: user.emergencyContactName || null,
+      emergencyContactPhone: user.emergencyContactPhone || null,
+      bio: user.bio || null,
+      photoUrl: user.photoUrl || fbUser.photoURL || null,
       profileComplete: Boolean(user.profileComplete),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),

@@ -51,7 +51,7 @@ export function getSessionFromRequest(req) {
   const row = db.prepare(`
     SELECT s.*, u.id AS u_id, u.full_name, u.email, u.email_verified, u.phone, u.alt_phone, u.phone_verified,
            u.date_of_birth, u.address, u.permanent_address, u.blood_group, u.occupation,
-           u.emergency_contact_name, u.emergency_contact_phone, u.bio,
+           u.emergency_contact_name, u.emergency_contact_phone, u.bio, u.photo_url,
            u.profile_complete, u.guardian_email, u.guardian_consent_status,
            u.google_sub, u.passkey_credential_id, u.passkey_label, u.totp_enabled, u.deleted_at,
            (u.password_hash IS NOT NULL) AS has_password
@@ -98,6 +98,7 @@ export function getSessionFromRequest(req) {
       emergencyContactName: row.emergency_contact_name || '',
       emergencyContactPhone: row.emergency_contact_phone || '',
       bio: row.bio || '',
+      photoUrl: row.photo_url || '',
       profileComplete: Boolean(row.profile_complete),
       guardianEmail: row.guardian_email || '',
       guardianConsentStatus: row.guardian_consent_status,
