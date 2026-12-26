@@ -109,6 +109,34 @@ export function notifyUser({ userId, messId = null, type, title, body, linkPath 
   }
 }
 
+function buildIsotopeEmailHtml({ subject, bodyText, preview }) {
+  const escHtml = (s) => String(s || '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const safeBody = escHtml(bodyText).replace(/\n/g, '<br>');
+  const isSixDigit = preview && /^\d{6}$/.test(String(preview));
+  const codeBlock = isSixDigit
+    ? `<div style="margin:20px 0;padding:18px;border-radius:12px;background:#F2F4F6;border:1px solid #E1E3E6;text-align:center;">
+         <div style="font-size:12px;color:#5D646D;margin-bottom:6px;">Your 6-digit verification code</div>
+         <div style="font-size:32px;font-weight:700;letter-spacing:6px;color:#141F2C;font-variant-numeric:tabular-nums;">${escHtml(preview)}</div>
+       </div>`
+    : '';
+  return `<!doctype html>
+<html><body style="margin:0;padding:24px;background:#F2F4F6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#131A24;">
+  <div style="max-width:480px;margin:0 auto;background:#FFFFFF;border-radius:16px;border:1px solid #E1E3E6;overflow:hidden;">
+    <div style="height:4px;background:linear-gradient(90deg,#EDB345 0%,#B350AC 33%,#193BA1 66%,#01635B 100%);"></div>
+    <div style="padding:24px;">
+      <div style="font-size:18px;font-weight:700;color:#141F2C;margin-bottom:16px;">Is<span style="font-weight:200;">o</span>t<span style="font-weight:700;">o</span>pe</div>
+      <h2 style="margin:0 0 12px;font-size:18px;color:#131A24;">${escHtml(subject)}</h2>
+      ${codeBlock}
+      <p style="margin:0;font-size:14px;line-height:1.6;color:#3D444E;">${safeBody}</p>
+    </div>
+    <div style="padding:14px 24px;background:#FDFDFE;border-top:1px solid #E7E9EB;font-size:12px;color:#5D646D;">
+      Isotope Shared-Mess Accounting · Asia/Dhaka
+    </div>
+  </div>
+</body></html>`;
+}
+
 export async function queueEmail({ toEmail, subject, bodyText, preview = null }) {
   const resendKey = process.env.RESEND_API_KEY;
   const emailFrom = process.env.EMAIL_FROM || 'Isotope <onboarding@resend.dev>';
@@ -126,6 +154,7 @@ export async function queueEmail({ toEmail, subject, bodyText, preview = null })
           to: [toEmail],
           subject,
           text: bodyText,
+          html: buildIsotopeEmailHtml({ subject, bodyText, preview }),
         }),
       });
       if (!res.ok) {
