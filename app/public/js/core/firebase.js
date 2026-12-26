@@ -65,7 +65,8 @@ export async function reloadAndGetFirebaseIdToken() {
   const { auth } = await getFirebaseClients();
   if (!auth.currentUser) throw new Error('Session expired. Please sign in again.');
   await auth.currentUser.reload();
-  return auth.currentUser.getIdToken(true);
+  const idToken = await auth.currentUser.getIdToken(true);
+  return { idToken, emailVerified: Boolean(auth.currentUser.emailVerified) };
 }
 
 export async function sendFirebasePasswordReset(email) {

@@ -247,6 +247,17 @@ h1, h2, h3, h4, p { margin: 0; }
   text-align: left;
 }
 .iso-row--no-icon { grid-template-columns: minmax(0, 1fr) auto; }
+.iso-row--kv {
+  grid-template-columns: minmax(6.5rem, 36%) minmax(0, 1fr);
+  align-items: start;
+  column-gap: var(--space-3);
+  padding-block: var(--space-3);
+}
+.iso-row--kv > :last-child {
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
 .iso-row + .iso-row { border-top: var(--line-divider); }
 .iso-chip {
   position: relative;
@@ -289,12 +300,14 @@ button.iso-chip::after { content: ""; position: absolute; inset: -.5rem 0; }
 .notice--success { background: var(--status-success-bg); color: var(--status-success-fg); }
 
 /* Form fields */
-.field-group { display: grid; gap: var(--gap-tight); }
+.field-group { display: grid; gap: var(--gap-tight); min-width: 0; }
 .field-label { font: var(--label); color: var(--text-secondary); }
 .field-help  { font: var(--caption); color: var(--text-muted); }
 .field-error { font: var(--caption); color: var(--status-danger-fg); }
 .iso-field {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: var(--iso-field-h);
   padding: var(--space-2) var(--iso-field-pad-x);
   background: var(--iso-field-bg);

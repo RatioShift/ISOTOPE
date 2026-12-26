@@ -7,6 +7,7 @@ import { esc, formatTaka, formatDateTime, formatDate } from '../../ui/format.js'
 import {
   authLayout, passwordField, noticeBox, bindGlobalUiHelpers, showToast, avatarHtml,
 } from '../../ui/components.js';
+import { hubShell } from '../hub/hub.pages.js';
 import { t } from '../../ui/i18n.js';
 
 const root = () => document.getElementById('root');
@@ -22,18 +23,10 @@ export async function renderProfileOverview() {
   const initial = (u.fullName || u.email || 'U').trim()[0].toUpperCase();
   const backHref = m ? '/app/home' : '/hub';
   const row = (label, val) => val
-    ? `<div class="iso-row iso-row--no-icon"><span class="t-caption muted">${esc(label)}</span><strong class="t-body text-right">${esc(val)}</strong></div>`
+    ? `<div class="iso-row iso-row--kv"><span class="t-caption muted">${esc(label)}</span><strong class="t-body">${esc(val)}</strong></div>`
     : '';
 
-  root().innerHTML = `<div class="hub-shell">
-    <header class="hub-nav">
-      <div class="hub-nav__inner">
-        <a class="iso-icon-btn iso-act" href="${esc(backHref)}" data-link aria-label="Back">${icon('arrow-left', 'icon-sm')}</a>
-        <strong class="t-title-md">${t('my_profile')}</strong>
-        <a class="iso-icon-btn iso-act" href="/onboarding/profile" data-link aria-label="${t('edit_profile')}" title="${t('edit_profile')}">${icon('user', 'icon-sm')}</a>
-      </div>
-    </header>
-    <main class="hub-main">
+  root().innerHTML = hubShell(`
       <section class="settings-profile-head">
         ${avatarHtml(u, { className: 'hub-avatar-lg', style: 'width:5rem;height:5rem;font-size:1.95rem;' })}
         <div style="min-width:0;max-width:100%;">
@@ -71,8 +64,7 @@ export async function renderProfileOverview() {
         ${row('Permanent address', u.permanentAddress)}
         ${row('Emergency contact', [u.emergencyContactName, u.emergencyContactPhone].filter(Boolean).join(' · '))}
       </div>
-    </main>
-  </div>`;
+  `, { showBack: true, backHref, title: t('my_profile') });
   bindGlobalUiHelpers();
 }
 
@@ -80,19 +72,10 @@ export async function renderProfileOverview() {
 export function renderProfileEdit() {
   if (!state.user) return navigate('/login', { replace: true });
   const u = state.user;
-  const initial = (u.fullName || u.email || 'U').trim()[0].toUpperCase();
   const bloodGroups = ['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
   const backHref = '/account/profile';
 
-  root().innerHTML = `<div class="hub-shell">
-    <header class="hub-nav">
-      <div class="hub-nav__inner">
-        <a class="iso-icon-btn iso-act" href="${esc(backHref)}" data-link aria-label="Back">${icon('arrow-left', 'icon-sm')}</a>
-        <strong class="t-title-md">${t('edit_profile_title')}</strong>
-        <span style="width:2.5rem;" aria-hidden="true"></span>
-      </div>
-    </header>
-    <main class="hub-main">
+  root().innerHTML = hubShell(`
       <section class="settings-profile-head" style="padding-block:var(--space-1) var(--space-2);">
         ${avatarHtml(u, { className: 'hub-avatar-lg', style: 'width:4.5rem;height:4.5rem;font-size:1.7rem;' })}
         <div style="min-width:0;max-width:100%;">
@@ -184,8 +167,7 @@ export function renderProfileEdit() {
           <button id="em-confirm" type="button" class="iso-btn iso-btn--primary iso-btn--pill iso-btn--block iso-act">Confirm email change</button>
         </div>
       </div>
-    </main>
-  </div>`;
+  `, { showBack: true, backHref, title: t('edit_profile_title') });
   bindGlobalUiHelpers();
 
   document.getElementById('pr-form').onsubmit = async (e) => {

@@ -3,6 +3,7 @@ import { api, state, refreshSession } from '../../core/api.js';
 import {
   signInWithGooglePopup, fetchUserFromFirestore, syncUserToFirestore,
   signUpWithFirebaseEmail, resendFirebaseVerificationEmail, reloadAndGetFirebaseIdToken,
+  sendFirebasePasswordReset,
 } from '../../core/firebase.js';
 import { navigate } from '../../core/router.js';
 import { icon } from '../../ui/icons.js';
@@ -427,7 +428,7 @@ export function renderSignup() {
 export async function renderVerifyEmail() {
   if (!state.user) return navigate('/login', { replace: true });
 
-  // Production Firebase Email Verification Link flow (when RESEND_API_KEY is not configured)
+  // Production Firebase Email Verification Link flow (auto-detects link click via silent polling + focus)
   if (state.features?.emailProvider === 'firebase') {
     root().innerHTML = isotopeHeroAuthLayout({
       title: t('verify_email_title'),
@@ -435,9 +436,12 @@ export async function renderVerifyEmail() {
       backHref: '/signup',
       body: `
         ${authStepBar(2)}
-        <p class="t-caption secondary text-center">We sent a verification link to your inbox. Tap the link in your email (check spam too), then tap Continue below.</p>
+        <div class="iso-card stack-sm text-center" style="justify-items:center;padding-block:var(--space-6);background:var(--bg-surface);">
+          <span class="cg iso-orbit" style="transform:scale(1.5);margin-bottom:var(--space-2);color:var(--brand-primary);" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <strong class="t-title-md">Waiting for verification</strong>
+          <p class="t-caption secondary" style="max-width:20rem;">We sent a verification link to your inbox. Tap the link in Gmail/email — this page will continue automatically.</p>
+        </div>
         <div id="ve-msg"></div>
-        <button type="button" id="ve-fb-check" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act">I've verified — Continue</button>
         <div class="row-between">
           <button type="button" id="ve-fb-resend" class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.75rem;">${t('resend_code')}</button>
           <a href="/signup" data-link class="iso-btn iso-btn--quiet iso-act">${t('change_email')}</a>
@@ -446,27 +450,60 @@ export async function renderVerifyEmail() {
     });
     bindGlobalUiHelpers();
     const msgBox = document.getElementById('ve-msg');
-    document.getElementById('ve-fb-check').onclick = async () => {
-      msgBox.innerHTML = '';
+    const resendBtn = document.getElementById('ve-fb-resend');
+    let checking = false;
+    let done = false;
+
+    const checkNow = async () => {
+      if (checking || done) return;
+      checking = true;
       try {
-        const idToken = await reloadAndGetFirebaseIdToken();
-        const res = await api('/api/auth/firebase-verify-check', { method: 'POST', body: { idToken } });
-        state.user = res.user; state.csrfToken = res.csrfToken; state.signupDraft = null; state._keepSignupDraft = false;
-        showToast('Email verified!');
-        navigate(res.nextRoute, { replace: true });
-      } catch (err) {
-        msgBox.innerHTML = noticeBox('warning', err.message);
+        const { idToken, emailVerified } = await reloadAndGetFirebaseIdToken();
+        if (emailVerified) {
+          done = true;
+          const res = await api('/api/auth/firebase-verify-check', { method: 'POST', body: { idToken } });
+          state.user = res.user; state.csrfToken = res.csrfToken; state.signupDraft = null; state._keepSignupDraft = false;
+          showToast('Email verified!');
+          navigate(res.nextRoute, { replace: true });
+        }
+      } catch {
+        // Silent retry on next tick
+      } finally {
+        checking = false;
       }
     };
-    document.getElementById('ve-fb-resend').onclick = async () => {
+
+    const pollTimer = setInterval(checkNow, 3000);
+    const onFocus = () => checkNow();
+    const onVis = () => { if (document.visibilityState === 'visible') checkNow(); };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVis);
+
+    let cooldownTimer;
+    resendBtn.onclick = async () => {
+      msgBox.innerHTML = '';
       try {
         await resendFirebaseVerificationEmail();
-        msgBox.innerHTML = noticeBox('success', 'Verification email resent. Check your inbox or spam.');
+        msgBox.innerHTML = noticeBox('success', 'Verification link resent. Check your inbox or spam.');
+        let left = 60;
+        resendBtn.disabled = true;
+        clearInterval(cooldownTimer);
+        cooldownTimer = setInterval(() => {
+          left -= 1;
+          if (left > 0) resendBtn.textContent = `${t('resend_code')} (${left}s)`;
+          else { clearInterval(cooldownTimer); resendBtn.disabled = false; resendBtn.textContent = t('resend_code'); }
+        }, 1000);
       } catch (err) {
         msgBox.innerHTML = noticeBox('danger', err.message);
       }
     };
-    return;
+
+    return () => {
+      clearInterval(pollTimer);
+      clearInterval(cooldownTimer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }
 
   let status = { email: state.user.email, hasActive: false, expiresAt: null, resendInSec: 0 };
@@ -696,6 +733,20 @@ export function renderForgotPassword() {
     e.preventDefault();
     msgBox.innerHTML = '';
     const email = document.getElementById('fp-email').value.trim();
+
+    if (state.features?.emailProvider === 'firebase') {
+      try {
+        await sendFirebasePasswordReset(email);
+        const info = await api('/api/auth/forgot-password', { method: 'POST', body: { email, skipSend: true } }).catch(() => ({ methods: { passkey: false, totp: false } }));
+        state.pendingResetEmail = email;
+        state.pendingResetMethods = info.methods || { passkey: false, totp: false };
+        msgBox.innerHTML = noticeBox('success', `Password reset link sent to ${email}. Open the link in your inbox (or spam) to set a new password.`);
+      } catch (err) {
+        msgBox.innerHTML = noticeBox('danger', err.message || 'Could not send reset link.');
+      }
+      return;
+    }
+
     try {
       const res = await api('/api/auth/forgot-password', { method: 'POST', body: { email } });
       state.pendingResetEmail = res.email || email;
