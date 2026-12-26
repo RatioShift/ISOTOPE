@@ -20,7 +20,11 @@ export async function getFirebaseClients() {
   firebaseAppPromise = (async () => {
     const [
       { initializeApp },
-      { getAuth, GoogleAuthProvider, signInWithPopup },
+      {
+        getAuth, GoogleAuthProvider, signInWithPopup,
+        createUserWithEmailAndPassword, signInWithEmailAndPassword,
+        sendEmailVerification, sendPasswordResetEmail, updateProfile,
+      },
       { getFirestore, doc, getDoc, setDoc, serverTimestamp },
     ] = await Promise.all([
       import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js'),
@@ -30,9 +34,43 @@ export async function getFirebaseClients() {
     const app = initializeApp(FIREBASE_CONFIG);
     const auth = getAuth(app);
     const db = getFirestore(app);
-    return { app, auth, db, GoogleAuthProvider, signInWithPopup, doc, getDoc, setDoc, serverTimestamp };
+    return {
+      app, auth, db, GoogleAuthProvider, signInWithPopup,
+      createUserWithEmailAndPassword, signInWithEmailAndPassword,
+      sendEmailVerification, sendPasswordResetEmail, updateProfile,
+      doc, getDoc, setDoc, serverTimestamp,
+    };
   })();
   return firebaseAppPromise;
+}
+
+export async function signUpWithFirebaseEmail(email, password, fullName) {
+  const { auth, createUserWithEmailAndPassword, sendEmailVerification, updateProfile } = await getFirebaseClients();
+  const cred = await createUserWithEmailAndPassword(auth, email, password);
+  if (fullName) {
+    await updateProfile(cred.user, { displayName: fullName }).catch(() => {});
+  }
+  await sendEmailVerification(cred.user);
+  const idToken = await cred.user.getIdToken();
+  return { idToken, uid: cred.user.uid, emailVerified: cred.user.emailVerified };
+}
+
+export async function resendFirebaseVerificationEmail() {
+  const { auth, sendEmailVerification } = await getFirebaseClients();
+  if (!auth.currentUser) throw new Error('Please sign up or sign in again.');
+  await sendEmailVerification(auth.currentUser);
+}
+
+export async function reloadAndGetFirebaseIdToken() {
+  const { auth } = await getFirebaseClients();
+  if (!auth.currentUser) throw new Error('Session expired. Please sign in again.');
+  await auth.currentUser.reload();
+  return auth.currentUser.getIdToken(true);
+}
+
+export async function sendFirebasePasswordReset(email) {
+  const { auth, sendPasswordResetEmail } = await getFirebaseClients();
+  await sendPasswordResetEmail(auth, email);
 }
 
 export async function fetchUserFromFirestore(uid) {

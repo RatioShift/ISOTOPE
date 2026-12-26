@@ -40,11 +40,13 @@ function safeUserPayload(user, csrfToken) {
 }
 
 export function registerAuthRoutes(router) {
-  // Entry session check (also tells client whether demo/dev helpers are allowed)
+  // Entry session check (also tells client whether demo/dev helpers & email provider are active)
   router.get('/api/auth/me', (req, res) => {
+    const emailProvider = process.env.RESEND_API_KEY ? 'resend' : (IS_PROD ? 'firebase' : 'dev_outbox');
     const features = {
       demoMode: !IS_PROD,
       realGoogleAuth: IS_PROD,
+      emailProvider,
     };
     if (!req.auth) {
       return sendJson(res, 200, { authenticated: false, nextRoute: '/login', features });
@@ -189,6 +191,87 @@ export function registerAuthRoutes(router) {
     sendJson(res, 200, { authenticated: true, ...safeUserPayload(userObj, csrfToken) }, { 'Set-Cookie': cookie });
   });
 
+  // Helper: verify Firebase ID token via Google Identity Toolkit (shared by Google & Email auth)
+  async function verifyFirebaseIdToken(idToken) {
+    const verifyRes = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(FIREBASE_WEB_API_KEY)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: String(idToken || '') }),
+      }
+    );
+    if (!verifyRes.ok) {
+      throw new HttpError(401, 'FIREBASE_TOKEN_INVALID', 'Could not verify your authentication token.');
+    }
+    const lookup = await verifyRes.json();
+    const fbUser = lookup?.users?.[0];
+    if (!fbUser?.email || !fbUser?.localId) {
+      throw new HttpError(401, 'FIREBASE_TOKEN_INVALID', 'Invalid authentication payload.');
+    }
+    return fbUser;
+  }
+
+  // Firebase Email/Password Signup sync (used in production when Firebase sends verification link)
+  router.post('/api/auth/firebase-email-sync', async (req, res, body) => {
+    const fbUser = await verifyFirebaseIdToken(body.idToken);
+    const fullName = assertValidFullName(body.fullName || fbUser.displayName);
+    const email = assertValidEmail(fbUser.email);
+    const phone = assertValidPhone(body.phone);
+    const { dob, age } = assertValidDob(body.dateOfBirth);
+    const password = String(body.password || '');
+    validateNewPassword(password);
+
+    const db = getDb();
+    const now = nowIso();
+    const guardianStatus = age < SECURITY.MIN_ADULT_AGE ? 'pending' : 'not_required';
+    let userRow = db.prepare('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL').get(email);
+    let userId;
+
+    if (userRow) {
+      userId = userRow.id;
+      db.prepare(`
+        UPDATE users SET full_name = ?, phone = ?, password_hash = ?, date_of_birth = ?,
+          email_verified = CASE WHEN ? = 1 THEN 1 ELSE email_verified END,
+          profile_complete = 1, guardian_consent_status = ?, updated_at = ?
+        WHERE id = ?
+      `).run(fullName, phone, hashPassword(password), dob, fbUser.emailVerified ? 1 : 0, guardianStatus, now, userId);
+    } else {
+      userId = `u_${randomId(10)}`;
+      db.prepare(`
+        INSERT INTO users (
+          id, full_name, email, email_verified, phone, phone_verified,
+          password_hash, date_of_birth, terms_accepted_at, terms_version,
+          privacy_accepted_at, profile_complete, guardian_consent_status,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+      `).run(userId, fullName, email, fbUser.emailVerified ? 1 : 0, phone, hashPassword(password), dob, now, SECURITY.TERMS_VERSION, now, guardianStatus, now, now);
+    }
+
+    const { cookie, csrfToken } = createSession(userId, req);
+    const userObj = {
+      id: userId, fullName, email, emailVerified: Boolean(fbUser.emailVerified),
+      phone, phoneVerified: false, dateOfBirth: dob, profileComplete: true,
+      guardianConsentStatus: guardianStatus, hasGoogle: false, hasPasskey: false, hasPassword: true,
+    };
+    sendJson(res, 201, { authenticated: true, ...safeUserPayload(userObj, csrfToken) }, { 'Set-Cookie': cookie });
+  });
+
+  // Firebase Email Verification check (user clicked link in inbox -> reload & sync)
+  router.post('/api/auth/firebase-verify-check', async (req, res, body) => {
+    const { user, session } = requireAuth(req);
+    const fbUser = await verifyFirebaseIdToken(body.idToken);
+    if (normalizeEmail(fbUser.email) !== user.email) {
+      throw new HttpError(403, 'EMAIL_MISMATCH', 'Token email does not match your account.');
+    }
+    if (!fbUser.emailVerified) {
+      throw new HttpError(400, 'NOT_VERIFIED_YET', 'Email is not verified yet. Open the verification link in your inbox (or spam) and try again.');
+    }
+    getDb().prepare('UPDATE users SET email_verified = 1, updated_at = ? WHERE id = ?').run(nowIso(), user.id);
+    const updatedUser = { ...user, emailVerified: true };
+    sendJson(res, 200, { ok: true, ...safeUserPayload(updatedUser, session.csrfToken) });
+  });
+
   // Google Sign-In
   // - Production: verifies real Firebase Auth ID token via Google Identity Toolkit
   // - Development: accepts demo email simulation when idToken is omitted
@@ -202,22 +285,7 @@ export function registerAuthRoutes(router) {
     let photoUrl = '';
 
     if (body.idToken) {
-      const verifyRes = await fetch(
-        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(FIREBASE_WEB_API_KEY)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ idToken: String(body.idToken) }),
-        }
-      );
-      if (!verifyRes.ok) {
-        throw new HttpError(401, 'GOOGLE_TOKEN_INVALID', 'Could not verify your Google sign-in token.');
-      }
-      const lookup = await verifyRes.json();
-      const fbUser = lookup?.users?.[0];
-      if (!fbUser?.email || !fbUser?.localId) {
-        throw new HttpError(401, 'GOOGLE_TOKEN_INVALID', 'Invalid Google account payload.');
-      }
+      const fbUser = await verifyFirebaseIdToken(body.idToken);
       email = normalizeEmail(fbUser.email);
       fullName = String(fbUser.displayName || email.split('@')[0]).trim();
       googleSub = `fb_${fbUser.localId}`;

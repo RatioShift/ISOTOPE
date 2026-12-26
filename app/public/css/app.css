@@ -556,12 +556,14 @@
 }
 .hub-main {
   flex: 1;
-  width: min(100%, 27rem);
+  width: 100%;
+  max-width: 28rem;
   margin-inline: auto;
-  padding: var(--space-5) var(--gutter) var(--space-8);
+  padding: var(--space-4) var(--gutter) var(--space-8);
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  min-width: 0;
 }
 /* Compact horizontal Welcome (left) + Profile Picture (right) */
 .hub-top-row {
@@ -723,7 +725,6 @@ dialog.iso-drawer {
   background: var(--bg-surface-elevated);
   box-shadow: var(--elevation-over);
   padding: calc(var(--space-5) + var(--safe-top)) var(--space-4) calc(var(--space-6) + var(--safe-bottom));
-  display: flex;
   flex-direction: column;
   gap: var(--space-4);
   overflow-y: auto;
@@ -733,6 +734,7 @@ dialog.iso-drawer {
               display var(--iso-t2) allow-discrete, overlay var(--iso-t2) allow-discrete;
 }
 dialog.iso-drawer[open] {
+  display: flex;
   opacity: 1;
   translate: 0 0;
   transition: opacity var(--iso-motion-enter), translate var(--iso-motion-enter);
@@ -799,17 +801,22 @@ dialog.iso-drawer[open] {
 /* Main App Shell */
 .app-shell {
   min-height: 100dvh;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   display: flex; flex-direction: column;
 }
 .app-sidebar { display: none; }
 .app-content {
   flex: 1;
-  width: min(100% - 2 * var(--gutter), 44rem);
+  width: 100%;
+  max-width: 44rem;
   margin-inline: auto;
-  padding-block: var(--space-4) var(--scroll-clearance);
+  padding: var(--space-4) var(--gutter) var(--scroll-clearance);
   display: flex; flex-direction: column; gap: var(--gap-section);
+  min-width: 0;
 }
-.app-content--narrow { width: min(100% - 2 * var(--gutter), 30rem); }
+.app-content--narrow { max-width: 30rem; }
 
 /* Mobile Bottom Nav */
 .bottom-nav {
