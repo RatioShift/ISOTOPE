@@ -545,11 +545,12 @@ export function registerAuthRoutes(router) {
       throw new HttpError(400, 'INVALID_EMAIL', 'Enter a valid email address.');
     }
 
-    const userRow = getDb()
+    const db = getDb();
+    let userRow = db
       .prepare('SELECT id, full_name, email, passkey_credential_id, totp_enabled FROM users WHERE email = ? AND email_verified = 1 AND deleted_at IS NULL')
       .get(email);
 
-    if (!userRow) {
+    if (!userRow && !body.skipSend) {
       return sendJson(res, 404, {
         error: {
           code: 'ACCOUNT_NOT_FOUND',
@@ -560,7 +561,7 @@ export function registerAuthRoutes(router) {
 
     let expiresAt = new Date(Date.now() + SECURITY.CODE_EXPIRY_MS).toISOString();
     let resendAfterSec = Math.ceil(SECURITY.CODE_RESEND_COOLDOWN_MS / 1000);
-    if (!body.skipSend) {
+    if (userRow && !body.skipSend) {
       const info = issueCode({
         userId: userRow.id,
         targetEmail: userRow.email,
@@ -574,13 +575,13 @@ export function registerAuthRoutes(router) {
 
     sendJson(res, 200, {
       ok: true,
-      exists: true,
-      email: userRow.email,
+      exists: Boolean(userRow),
+      email: userRow?.email || email,
       expiresAt,
       resendAfterSec,
       methods: {
-        passkey: Boolean(userRow.passkey_credential_id),
-        totp: Boolean(userRow.totp_enabled),
+        passkey: Boolean(userRow?.passkey_credential_id),
+        totp: Boolean(userRow?.totp_enabled),
       },
     });
   });
