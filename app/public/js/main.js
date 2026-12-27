@@ -43,6 +43,18 @@ registerRoute('/complete-profile', renderCompleteProfile);
 registerRoute('/guardian-consent', renderGuardianConsent);
 registerRoute('/forgot-password', renderForgotPassword);
 registerRoute('/reset-password', renderResetPassword);
+// Firebase custom email action handler (set Action URL in Firebase Console to https://<domain>/auth/action)
+registerRoute('/auth/action', ({ query }) => {
+  const mode = query.mode || '';
+  const oobCode = query.oobCode || '';
+  if (mode === 'resetPassword' && oobCode) {
+    return navigate(`/reset-password?mode=resetPassword&oobCode=${encodeURIComponent(oobCode)}`, { replace: true });
+  }
+  if (mode === 'verifyEmail' && oobCode) {
+    return navigate(`/verify-email?mode=verifyEmail&oobCode=${encodeURIComponent(oobCode)}`, { replace: true });
+  }
+  return navigate('/login', { replace: true });
+});
 
 // 2. Hub
 registerRoute('/hub', renderHub);

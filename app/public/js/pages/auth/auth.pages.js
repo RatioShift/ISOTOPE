@@ -2,8 +2,9 @@
 import { api, state, refreshSession } from '../../core/api.js';
 import {
   signInWithGooglePopup, fetchUserFromFirestore, syncUserToFirestore,
-  signUpWithFirebaseEmail, resendFirebaseVerificationEmail, reloadAndGetFirebaseIdToken,
-  sendFirebasePasswordReset,
+  signUpWithFirebaseEmail, signInWithFirebaseEmail, resendFirebaseVerificationEmail,
+  reloadAndGetFirebaseIdToken, sendFirebasePasswordReset,
+  verifyFirebaseResetCode, confirmFirebaseResetPassword, applyFirebaseEmailActionCode,
 } from '../../core/firebase.js';
 import { navigate } from '../../core/router.js';
 import { icon } from '../../ui/icons.js';
@@ -111,7 +112,26 @@ export function renderLogin() {
     const identifier = document.getElementById('login-id').value.trim();
     const password = document.getElementById('login-pw').value;
     try {
-      const res = await api('/api/auth/login', { method: 'POST', body: { identifier, password } });
+      let res;
+      if (state.features?.emailProvider === 'firebase' && identifier.includes('@')) {
+        try {
+          const fb = await signInWithFirebaseEmail(identifier, password);
+          const profileSnapshot = await fetchUserFromFirestore(fb.uid);
+          res = await api('/api/auth/firebase-login', {
+            method: 'POST',
+            body: { idToken: fb.idToken, password, profileSnapshot },
+          });
+        } catch (fbErr) {
+          const code = fbErr?.code || '';
+          if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+            throw new Error('Email/phone or password is incorrect.');
+          }
+          // Fallback to server login for legacy non-Firebase accounts
+          res = await api('/api/auth/login', { method: 'POST', body: { identifier, password } });
+        }
+      } else {
+        res = await api('/api/auth/login', { method: 'POST', body: { identifier, password } });
+      }
       state.user = res.user; state.csrfToken = res.csrfToken; state.membership = res.membership;
       navigate(res.nextRoute, { replace: true });
     } catch (err) {
@@ -426,6 +446,42 @@ export function renderSignup() {
 
 /* === /verify-email (Unified link-based verification with Orbit Loader auto-polling) === */
 export async function renderVerifyEmail({ query = {} } = {}) {
+  // Handle Firebase email verification link directly inside Isotope: /verify-email?mode=verifyEmail&oobCode=...
+  if (query.oobCode) {
+    root().innerHTML = isotopeHeroAuthLayout({
+      title: t('verify_email_title'),
+      subtitle: state.user?.email || '',
+      backHref: '/login',
+      body: `
+        ${authStepBar(2)}
+        <div class="iso-card stack-sm text-center" style="justify-items:center;padding-block:var(--space-6);background:var(--bg-surface);">
+          <span class="cg iso-orbit" style="transform:scale(1.5);margin-bottom:var(--space-2);color:var(--brand-primary);" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <strong class="t-title-md">Verifying your email…</strong>
+        </div>
+        <div id="ve-msg"></div>
+      `,
+    });
+    bindGlobalUiHelpers();
+    try {
+      await applyFirebaseEmailActionCode(query.oobCode);
+      if (state.user) {
+        const { idToken } = await reloadAndGetFirebaseIdToken().catch(() => ({ idToken: null }));
+        if (idToken) {
+          const res = await api('/api/auth/firebase-verify-check', { method: 'POST', body: { idToken } });
+          state.user = res.user; state.csrfToken = res.csrfToken; state.signupDraft = null; state._keepSignupDraft = false;
+          showToast('Email verified!');
+          return navigate(res.nextRoute || '/hub', { replace: true });
+        }
+      }
+      showToast('Email verified! Please sign in.');
+      return navigate('/login', { replace: true });
+    } catch (err) {
+      const msgBox = document.getElementById('ve-msg');
+      if (msgBox) msgBox.innerHTML = noticeBox('danger', err.message || 'Verification link is invalid or expired.');
+    }
+    return;
+  }
+
   // Handle direct link click: /verify-email?token=...&email=...
   if (query.token && (query.email || state.user?.email)) {
     root().innerHTML = isotopeHeroAuthLayout({
@@ -730,10 +786,18 @@ export function renderForgotPassword() {
 
     if (state.features?.emailProvider === 'firebase') {
       try {
+        // First check whether this email exists in our app database
+        const info = await api('/api/auth/forgot-password', { method: 'POST', body: { email, skipSend: true } }).catch(() => null);
+        if (info && info.exists === false) {
+          msgBox.innerHTML = `<div class="notice notice--warning" role="alert">
+            ${icon('circle-alert', 'icon-sm')}
+            <span>${t('no_account_found')} <a href="/signup" data-link style="text-decoration:underline;font-weight:600;color:inherit;">${t('sign_up_instead')}</a></span>
+          </div>`;
+          return;
+        }
         await sendFirebasePasswordReset(email);
-        const info = await api('/api/auth/forgot-password', { method: 'POST', body: { email, skipSend: true } }).catch(() => ({ methods: { passkey: false, totp: false } }));
         state.pendingResetEmail = email;
-        state.pendingResetMethods = info.methods || { passkey: false, totp: false };
+        state.pendingResetMethods = info?.methods || { passkey: false, totp: false };
         msgBox.innerHTML = noticeBox('success', `Password reset link sent to ${email}. Open the link in your inbox (or spam) to set a new password.`);
       } catch (err) {
         msgBox.innerHTML = noticeBox('danger', err.message || 'Could not send reset link.');
@@ -764,6 +828,88 @@ export function renderForgotPassword() {
 
 /* === /reset-password (Link-based verification + conditional Try another way -> New + Repeat Password) === */
 export async function renderResetPassword({ query = {} } = {}) {
+  // Handle Firebase password reset link directly inside Isotope: /reset-password?mode=resetPassword&oobCode=...
+  if (query.oobCode) {
+    root().innerHTML = isotopeHeroAuthLayout({
+      title: t('verify_reset_title'),
+      subtitle: '',
+      backHref: '/forgot-password',
+      body: `
+        <div class="iso-card stack-sm text-center" style="justify-items:center;padding-block:var(--space-6);background:var(--bg-surface);">
+          <span class="cg iso-orbit" style="transform:scale(1.5);margin-bottom:var(--space-2);color:var(--brand-primary);" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <strong class="t-title-md">Verifying reset link…</strong>
+        </div>
+        <div id="rp-err"></div>
+      `,
+    });
+    bindGlobalUiHelpers();
+    try {
+      const fbEmail = await verifyFirebaseResetCode(query.oobCode);
+      state.pendingResetEmail = fbEmail;
+      root().innerHTML = isotopeHeroAuthLayout({
+        title: t('new_pw_title'),
+        subtitle: fbEmail,
+        backHref: '/forgot-password',
+        body: `
+          <div id="rp-pw-err"></div>
+          <form id="rp-fb-pw-form" class="stack-sm" style="gap:var(--space-3);">
+            ${splitPasswordField({
+              id: 'rp-fb-pw',
+              name: 'newPassword',
+              label: t('new_pw_title'),
+              placeholder: t('new_pw_ph'),
+              autocomplete: 'new-password',
+            })}
+            ${splitPasswordField({
+              id: 'rp-fb-pw2',
+              name: 'repeatPassword',
+              label: t('repeat_pw_ph'),
+              placeholder: t('repeat_pw_ph'),
+              autocomplete: 'new-password',
+            })}
+            <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act">${t('save_new_pw')}</button>
+          </form>
+        `,
+      });
+      bindGlobalUiHelpers();
+      document.getElementById('rp-fb-pw-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const errBox = document.getElementById('rp-pw-err');
+        errBox.innerHTML = '';
+        const newPassword = document.getElementById('rp-fb-pw').value;
+        const repeatPassword = document.getElementById('rp-fb-pw2').value;
+        if (newPassword.length < 8) {
+          errBox.innerHTML = noticeBox('danger', 'Password must be at least 8 characters long.');
+          return;
+        }
+        if (newPassword !== repeatPassword) {
+          errBox.innerHTML = noticeBox('danger', 'Passwords do not match.');
+          return;
+        }
+        try {
+          const { idToken } = await confirmFirebaseResetPassword(query.oobCode, newPassword, fbEmail);
+          if (idToken) {
+            await api('/api/auth/firebase-sync-password', {
+              method: 'POST',
+              body: { idToken, newPassword },
+            }).catch(() => {});
+          }
+          state.pendingResetEmail = '';
+          state.pendingResetToken = '';
+          await refreshSession();
+          showToast('Password updated! Sign in with your new password.');
+          navigate('/login', { replace: true });
+        } catch (err) {
+          errBox.innerHTML = noticeBox('danger', err.message || 'Could not reset password.');
+        }
+      };
+    } catch (err) {
+      const errBox = document.getElementById('rp-err');
+      if (errBox) errBox.innerHTML = noticeBox('danger', err.message || 'This reset link is invalid or expired.');
+    }
+    return;
+  }
+
   const emailFromQuery = query.email || '';
   if (emailFromQuery) state.pendingResetEmail = emailFromQuery;
 

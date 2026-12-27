@@ -273,6 +273,98 @@ export function registerAuthRoutes(router) {
     sendJson(res, 200, { ok: true, ...safeUserPayload(updatedUser, session.csrfToken) });
   });
 
+  // Firebase Email/Password Login (Production source of truth: guarantees password resets work!)
+  router.post('/api/auth/firebase-login', async (req, res, body) => {
+    const ip = getClientIp(req);
+    checkRateLimit(`fblogin:${ip}`, { max: 20, windowMs: 15 * 60 * 1000 });
+    const fbUser = await verifyFirebaseIdToken(body.idToken);
+    const email = normalizeEmail(fbUser.email);
+    const snap = body.profileSnapshot && typeof body.profileSnapshot === 'object' ? body.profileSnapshot : null;
+    const db = getDb();
+    let userRow = db.prepare('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL').get(email);
+    const now = nowIso();
+
+    if (!userRow) {
+      const userId = `u_${randomId(10)}`;
+      const snapPhone = snap?.phone ? normalizePhone(snap.phone) : null;
+      const snapDob = snap?.dateOfBirth ? String(snap.dateOfBirth).trim() : null;
+      const snapComplete = Boolean(snap?.profileComplete && snapPhone && snapDob);
+      db.prepare(`
+        INSERT INTO users (
+          id, full_name, email, email_verified, phone, date_of_birth,
+          terms_accepted_at, terms_version, privacy_accepted_at,
+          profile_complete, guardian_consent_status, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'not_required', ?, ?)
+      `).run(
+        userId,
+        String(snap?.fullName || fbUser.displayName || email.split('@')[0]).trim(),
+        email,
+        fbUser.emailVerified ? 1 : 0,
+        snapPhone,
+        snapDob,
+        now, SECURITY.TERMS_VERSION, now,
+        snapComplete ? 1 : 0,
+        now, now
+      );
+      userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+    } else if (fbUser.emailVerified && !userRow.email_verified) {
+      db.prepare('UPDATE users SET email_verified = 1, updated_at = ? WHERE id = ?').run(now, userRow.id);
+      userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(userRow.id);
+    }
+
+    // Keep SQLite password_hash aligned if client passed the verified password just accepted by Firebase
+    if (body.password && typeof body.password === 'string' && body.password.length >= 8) {
+      db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')
+        .run(hashPassword(body.password), now, userRow.id);
+    }
+
+    if (req.auth) revokeSession(req.auth.session.id);
+    const { cookie, csrfToken } = createSession(userRow.id, req);
+    const userObj = {
+      id: userRow.id,
+      fullName: userRow.full_name,
+      email: userRow.email,
+      emailVerified: Boolean(userRow.email_verified),
+      phone: userRow.phone || '',
+      altPhone: userRow.alt_phone || '',
+      phoneVerified: Boolean(userRow.phone_verified),
+      dateOfBirth: userRow.date_of_birth || '',
+      address: userRow.address || '',
+      permanentAddress: userRow.permanent_address || '',
+      bloodGroup: userRow.blood_group || '',
+      occupation: userRow.occupation || '',
+      emergencyContactName: userRow.emergency_contact_name || '',
+      emergencyContactPhone: userRow.emergency_contact_phone || '',
+      bio: userRow.bio || '',
+      profileComplete: Boolean(userRow.profile_complete),
+      guardianEmail: userRow.guardian_email || '',
+      guardianConsentStatus: userRow.guardian_consent_status,
+      hasGoogle: Boolean(userRow.google_sub),
+      hasPasskey: Boolean(userRow.passkey_credential_id),
+      hasPassword: true,
+      photoUrl: userRow.photo_url || '',
+    };
+    logAudit({ actorUserId: userRow.id, action: 'auth.firebase_login', targetType: 'user', targetId: userRow.id, ipAddress: ip });
+    sendJson(res, 200, { authenticated: true, ...safeUserPayload(userObj, csrfToken) }, { 'Set-Cookie': cookie });
+  });
+
+  // Sync SQLite password_hash after Firebase confirms password reset (requires fresh Firebase idToken proof)
+  router.post('/api/auth/firebase-sync-password', async (req, res, body) => {
+    const fbUser = await verifyFirebaseIdToken(body.idToken);
+    const email = normalizeEmail(fbUser.email);
+    const newPassword = String(body.newPassword || '');
+    validateNewPassword(newPassword);
+    const db = getDb();
+    const userRow = db.prepare('SELECT id FROM users WHERE email = ? AND deleted_at IS NULL').get(email);
+    if (userRow) {
+      db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')
+        .run(hashPassword(newPassword), nowIso(), userRow.id);
+      revokeAllUserSessions(userRow.id);
+      logAudit({ actorUserId: userRow.id, action: 'auth.password_reset_firebase', targetType: 'user', targetId: userRow.id, ipAddress: getClientIp(req) });
+    }
+    sendJson(res, 200, { ok: true, message: 'Password updated. Sign in with your new password.' });
+  });
+
   // Google Sign-In
   // - Production: verifies real Firebase Auth ID token via Google Identity Toolkit
   // - Development: accepts demo email simulation when idToken is omitted

@@ -24,6 +24,7 @@ export async function getFirebaseClients() {
         getAuth, GoogleAuthProvider, signInWithPopup,
         createUserWithEmailAndPassword, signInWithEmailAndPassword,
         sendEmailVerification, sendPasswordResetEmail, updateProfile,
+        verifyPasswordResetCode, confirmPasswordReset, applyActionCode, signOut,
       },
       { getFirestore, doc, getDoc, setDoc, serverTimestamp },
     ] = await Promise.all([
@@ -38,6 +39,7 @@ export async function getFirebaseClients() {
       app, auth, db, GoogleAuthProvider, signInWithPopup,
       createUserWithEmailAndPassword, signInWithEmailAndPassword,
       sendEmailVerification, sendPasswordResetEmail, updateProfile,
+      verifyPasswordResetCode, confirmPasswordReset, applyActionCode, signOut,
       doc, getDoc, setDoc, serverTimestamp,
     };
   })();
@@ -71,7 +73,60 @@ export async function reloadAndGetFirebaseIdToken() {
 
 export async function sendFirebasePasswordReset(email) {
   const { auth, sendPasswordResetEmail } = await getFirebaseClients();
-  await sendPasswordResetEmail(auth, email);
+  const actionCodeSettings = {
+    url: `${window.location.origin}/reset-password`,
+    handleCodeInApp: true,
+  };
+  try {
+    await sendPasswordResetEmail(auth, email, actionCodeSettings);
+  } catch (err) {
+    // Fallback if domain is not yet added under Authorized Domains in Firebase Console
+    if (err?.code === 'auth/unauthorized-continue-uri' || err?.code === 'auth/invalid-continue-uri') {
+      await sendPasswordResetEmail(auth, email);
+    } else {
+      throw err;
+    }
+  }
+}
+
+export async function signInWithFirebaseEmail(email, password) {
+  const { auth, signInWithEmailAndPassword } = await getFirebaseClients();
+  const cred = await signInWithEmailAndPassword(auth, email, password);
+  const idToken = await cred.user.getIdToken(true);
+  return {
+    idToken,
+    uid: cred.user.uid,
+    email: cred.user.email,
+    displayName: cred.user.displayName || '',
+    photoURL: cred.user.photoURL || '',
+    emailVerified: Boolean(cred.user.emailVerified),
+  };
+}
+
+export async function verifyFirebaseResetCode(oobCode) {
+  const { auth, verifyPasswordResetCode } = await getFirebaseClients();
+  return verifyPasswordResetCode(auth, oobCode);
+}
+
+export async function confirmFirebaseResetPassword(oobCode, newPassword, email) {
+  const { auth, confirmPasswordReset, signInWithEmailAndPassword, signOut } = await getFirebaseClients();
+  await confirmPasswordReset(auth, oobCode, newPassword);
+  let idToken = null;
+  if (email) {
+    try {
+      const cred = await signInWithEmailAndPassword(auth, email, newPassword);
+      idToken = await cred.user.getIdToken(true);
+      await signOut(auth).catch(() => {});
+    } catch {
+      // Non-fatal: Firebase password is already changed
+    }
+  }
+  return { idToken };
+}
+
+export async function applyFirebaseEmailActionCode(oobCode) {
+  const { auth, applyActionCode } = await getFirebaseClients();
+  await applyActionCode(auth, oobCode);
 }
 
 export async function fetchUserFromFirestore(uid) {
