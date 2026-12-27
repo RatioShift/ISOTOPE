@@ -413,7 +413,7 @@ export function renderSignup() {
         showToast('Verification link sent to your email.');
       } else {
         res = await api('/api/auth/signup', { method: 'POST', body });
-        showToast('6-digit code sent to your email.');
+        showToast('Verification link sent to your email.');
       }
       state.user = res.user; state.csrfToken = res.csrfToken;
       navigate('/verify-email', { replace: true });
@@ -424,109 +424,61 @@ export function renderSignup() {
   return cleanupDob;
 }
 
-/* === /verify-email === */
-export async function renderVerifyEmail() {
-  if (!state.user) return navigate('/login', { replace: true });
-
-  // Production Firebase Email Verification Link flow (auto-detects link click via silent polling + focus)
-  if (state.features?.emailProvider === 'firebase') {
+/* === /verify-email (Unified link-based verification with Orbit Loader auto-polling) === */
+export async function renderVerifyEmail({ query = {} } = {}) {
+  // Handle direct link click: /verify-email?token=...&email=...
+  if (query.token && (query.email || state.user?.email)) {
     root().innerHTML = isotopeHeroAuthLayout({
       title: t('verify_email_title'),
-      subtitle: state.user.email,
-      backHref: '/signup',
+      subtitle: query.email || state.user?.email || '',
+      backHref: '/login',
       body: `
         ${authStepBar(2)}
         <div class="iso-card stack-sm text-center" style="justify-items:center;padding-block:var(--space-6);background:var(--bg-surface);">
           <span class="cg iso-orbit" style="transform:scale(1.5);margin-bottom:var(--space-2);color:var(--brand-primary);" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-          <strong class="t-title-md">Waiting for verification</strong>
-          <p class="t-caption secondary" style="max-width:20rem;">We sent a verification link to your inbox. Tap the link in Gmail/email — this page will continue automatically.</p>
+          <strong class="t-title-md">Verifying your email…</strong>
         </div>
         <div id="ve-msg"></div>
-        <div class="row-between">
-          <button type="button" id="ve-fb-resend" class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.75rem;">${t('resend_code')}</button>
-          <a href="/signup" data-link class="iso-btn iso-btn--quiet iso-act">${t('change_email')}</a>
-        </div>
       `,
     });
     bindGlobalUiHelpers();
-    const msgBox = document.getElementById('ve-msg');
-    const resendBtn = document.getElementById('ve-fb-resend');
-    let checking = false;
-    let done = false;
-
-    const checkNow = async () => {
-      if (checking || done) return;
-      checking = true;
-      try {
-        const { idToken, emailVerified } = await reloadAndGetFirebaseIdToken();
-        if (emailVerified) {
-          done = true;
-          const res = await api('/api/auth/firebase-verify-check', { method: 'POST', body: { idToken } });
-          state.user = res.user; state.csrfToken = res.csrfToken; state.signupDraft = null; state._keepSignupDraft = false;
-          showToast('Email verified!');
-          navigate(res.nextRoute, { replace: true });
-        }
-      } catch {
-        // Silent retry on next tick
-      } finally {
-        checking = false;
+    try {
+      const res = await api('/api/auth/verify-email', {
+        method: 'POST',
+        body: { token: query.token, email: query.email || state.user?.email },
+      });
+      if (res.user) {
+        state.user = res.user;
+        state.csrfToken = res.csrfToken;
+        state.signupDraft = null;
+        state._keepSignupDraft = false;
       }
-    };
-
-    const pollTimer = setInterval(checkNow, 3000);
-    const onFocus = () => checkNow();
-    const onVis = () => { if (document.visibilityState === 'visible') checkNow(); };
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onVis);
-
-    let cooldownTimer;
-    resendBtn.onclick = async () => {
-      msgBox.innerHTML = '';
-      try {
-        await resendFirebaseVerificationEmail();
-        msgBox.innerHTML = noticeBox('success', 'Verification link resent. Check your inbox or spam.');
-        let left = 60;
-        resendBtn.disabled = true;
-        clearInterval(cooldownTimer);
-        cooldownTimer = setInterval(() => {
-          left -= 1;
-          if (left > 0) resendBtn.textContent = `${t('resend_code')} (${left}s)`;
-          else { clearInterval(cooldownTimer); resendBtn.disabled = false; resendBtn.textContent = t('resend_code'); }
-        }, 1000);
-      } catch (err) {
+      showToast('Email verified!');
+      navigate(res.nextRoute || '/hub', { replace: true });
+    } catch (err) {
+      const msgBox = document.getElementById('ve-msg');
+      if (msgBox) {
         msgBox.innerHTML = noticeBox('danger', err.message);
       }
-    };
-
-    return () => {
-      clearInterval(pollTimer);
-      clearInterval(cooldownTimer);
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onVis);
-    };
+    }
+    return;
   }
 
-  let status = { email: state.user.email, hasActive: false, expiresAt: null, resendInSec: 0 };
-  try { status = await api('/api/auth/verify-email/status'); } catch { /* ignore */ }
+  if (!state.user) return navigate('/login', { replace: true });
 
+  const isFirebase = state.features?.emailProvider === 'firebase';
   root().innerHTML = isotopeHeroAuthLayout({
     title: t('verify_email_title'),
-    subtitle: status.email,
+    subtitle: state.user.email,
     backHref: '/signup',
     body: `
       ${authStepBar(2)}
-      <p class="t-caption secondary text-center">${t('verify_email_help')}</p>
-      <div class="otp-timer-row">
-        <span class="otp-timer" id="ve-expiry">03:00</span>
+      <div class="iso-card stack-sm text-center" style="justify-items:center;padding-block:var(--space-6);background:var(--bg-surface);">
+        <span class="cg iso-orbit" style="transform:scale(1.5);margin-bottom:var(--space-2);color:var(--brand-primary);" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <strong class="t-title-md">Waiting for verification</strong>
+        <p class="t-caption secondary" style="max-width:20rem;">${t('verify_email_help')} This page continues automatically once verified.</p>
       </div>
       <div id="ve-msg"></div>
-      <form id="ve-form" class="stack-sm" style="gap:var(--space-3);">
-        <div class="field-group">
-          <label for="ve-code" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">6-digit code</label>
-          <input class="iso-field t-kpi text-center num" id="ve-code" type="text" inputmode="numeric" maxlength="6" placeholder="000000" required>
-        </div>
-        <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act">${t('verify_email_btn')}</button>
-      </form>
       <div class="row-between">
         <button type="button" id="ve-resend" class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.75rem;">${t('resend_code')}</button>
         <button type="button" id="ve-change-email" class="iso-btn iso-btn--quiet iso-act">${t('change_email')}</button>
@@ -538,33 +490,70 @@ export async function renderVerifyEmail() {
   });
   bindGlobalUiHelpers();
 
-  const countdown = startOtpCountdown({
-    expiryEl: document.getElementById('ve-expiry'),
-    resendBtn: document.getElementById('ve-resend'),
-    expiresAt: status.expiresAt,
-    resendSec: status.resendInSec,
-  });
   const msgBox = document.getElementById('ve-msg');
+  const resendBtn = document.getElementById('ve-resend');
+  let checking = false;
+  let done = false;
 
-  document.getElementById('ve-form').onsubmit = async (e) => {
-    e.preventDefault();
-    msgBox.innerHTML = '';
+  const checkNow = async () => {
+    if (checking || done) return;
+    checking = true;
     try {
-      const res = await api('/api/auth/verify-email', { method: 'POST', body: { code: document.getElementById('ve-code').value.trim() } });
-      state.user = res.user; state.csrfToken = res.csrfToken; state.signupDraft = null; state._keepSignupDraft = false;
-      showToast('Email verified!');
-      navigate(res.nextRoute, { replace: true });
-    } catch (err) {
-      msgBox.innerHTML = noticeBox('danger', err.message);
+      if (isFirebase) {
+        const { idToken, emailVerified } = await reloadAndGetFirebaseIdToken();
+        if (emailVerified) {
+          done = true;
+          const res = await api('/api/auth/firebase-verify-check', { method: 'POST', body: { idToken } });
+          state.user = res.user; state.csrfToken = res.csrfToken; state.signupDraft = null; state._keepSignupDraft = false;
+          showToast('Email verified!');
+          navigate(res.nextRoute, { replace: true });
+        }
+      } else {
+        const me = await api('/api/auth/me');
+        if (me.authenticated && me.user?.emailVerified) {
+          done = true;
+          state.user = me.user; state.csrfToken = me.csrfToken; state.signupDraft = null; state._keepSignupDraft = false;
+          showToast('Email verified!');
+          navigate(me.nextRoute || '/hub', { replace: true });
+        }
+      }
+    } catch {
+      // Silent retry on next tick
+    } finally {
+      checking = false;
     }
   };
 
-  document.getElementById('ve-resend').onclick = async () => {
+  const pollTimer = setInterval(checkNow, 3000);
+  const onFocus = () => checkNow();
+  const onVis = () => { if (document.visibilityState === 'visible') checkNow(); };
+  window.addEventListener('focus', onFocus);
+  document.addEventListener('visibilitychange', onVis);
+
+  let cooldownTimer;
+  const startCooldown = (sec = 60) => {
+    let left = sec;
+    resendBtn.disabled = true;
+    clearInterval(cooldownTimer);
+    resendBtn.textContent = `${t('resend_code')} (${left}s)`;
+    cooldownTimer = setInterval(() => {
+      left -= 1;
+      if (left > 0) resendBtn.textContent = `${t('resend_code')} (${left}s)`;
+      else { clearInterval(cooldownTimer); resendBtn.disabled = false; resendBtn.textContent = t('resend_code'); }
+    }, 1000);
+  };
+
+  resendBtn.onclick = async () => {
     msgBox.innerHTML = '';
     try {
-      const res = await api('/api/auth/verify-email/resend', { method: 'POST' });
-      countdown.reset(res.expiresAt, res.resendAfterSec);
-      msgBox.innerHTML = noticeBox('success', 'New code sent. Check your inbox or spam folder.');
+      if (isFirebase) {
+        await resendFirebaseVerificationEmail();
+        startCooldown(60);
+      } else {
+        const res = await api('/api/auth/verify-email/resend', { method: 'POST' });
+        startCooldown(res.resendAfterSec || 60);
+      }
+      msgBox.innerHTML = noticeBox('success', 'Verification link resent. Check your inbox or spam.');
     } catch (err) {
       msgBox.innerHTML = noticeBox('warning', err.message);
     }
@@ -585,7 +574,12 @@ export async function renderVerifyEmail() {
   document.getElementById('ve-change-email').onclick = goBackWithDraft;
   document.getElementById('ve-back-signup').onclick = goBackWithDraft;
 
-  return () => countdown.stop();
+  return () => {
+    clearInterval(pollTimer);
+    clearInterval(cooldownTimer);
+    window.removeEventListener('focus', onFocus);
+    document.removeEventListener('visibilitychange', onVis);
+  };
 }
 
 /* === /complete-profile (Google signup — uses exact same Isotope Hero + custom DOB picker) === */
@@ -768,139 +762,18 @@ export function renderForgotPassword() {
   };
 }
 
-/* === /reset-password (2-step: Verify code + conditional Try another way -> New + Repeat Password) === */
-export function renderResetPassword() {
+/* === /reset-password (Link-based verification + conditional Try another way -> New + Repeat Password) === */
+export async function renderResetPassword({ query = {} } = {}) {
+  const emailFromQuery = query.email || '';
+  if (emailFromQuery) state.pendingResetEmail = emailFromQuery;
+
   if (!state.pendingResetEmail) {
     return navigate('/forgot-password', { replace: true });
   }
 
   const methods = state.pendingResetMethods || { passkey: false, totp: false };
   const hasAlt = Boolean(methods.passkey || methods.totp);
-  let timer;
-
-  const renderStep1VerifyCode = () => {
-    const altHtml = hasAlt ? `
-      <div class="auth-or">${t('try_another_way')}</div>
-      <div class="stack-sm">
-        ${methods.passkey ? `
-          <button type="button" id="rp-alt-passkey" class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act">
-            ${icon('key', 'icon-sm')}<span>${t('use_passkey')}</span>
-          </button>` : ''}
-        ${methods.totp ? `
-          <button type="button" id="rp-alt-totp-toggle" class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act">
-            ${icon('shield', 'icon-sm')}<span>${t('use_totp')}</span>
-          </button>
-          <form id="rp-totp-form" class="stack-sm" hidden style="padding-top:var(--space-1);">
-            <input class="iso-field t-kpi text-center num" id="rp-totp-code" maxlength="6" inputmode="numeric" placeholder="000000" required>
-            <button type="submit" class="iso-btn iso-btn--primary iso-btn--pill iso-btn--block iso-act">${t('verify_totp_btn')}</button>
-          </form>` : ''}
-      </div>
-    ` : '';
-
-    root().innerHTML = isotopeHeroAuthLayout({
-      title: t('verify_reset_title'),
-      subtitle: state.pendingResetEmail,
-      backHref: '/forgot-password',
-      body: `
-        <p class="t-caption secondary text-center">${t('verify_email_help')}</p>
-        <div class="otp-timer-row">
-          <span class="otp-timer" id="rp-expiry">03:00</span>
-        </div>
-        <div id="rp-err"></div>
-        <form id="rp-code-form" class="stack-sm" style="gap:var(--space-3);">
-          <div class="field-group">
-            <label for="rp-code" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">6-digit code</label>
-            <input class="iso-field t-kpi text-center num" id="rp-code" maxlength="6" inputmode="numeric" required placeholder="000000">
-          </div>
-          <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act">${t('verify_code_btn')}</button>
-        </form>
-        <div class="row-between">
-          <button type="button" id="rp-resend" class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.75rem;">${t('resend_code')}</button>
-          <a href="/forgot-password" data-link class="iso-btn iso-btn--quiet iso-act">${t('change_email')}</a>
-        </div>
-        ${altHtml}
-      `,
-    });
-    bindGlobalUiHelpers();
-
-    const countdown = startOtpCountdown({
-      expiryEl: document.getElementById('rp-expiry'),
-      resendBtn: document.getElementById('rp-resend'),
-      expiresAt: state.pendingResetExpiresAt,
-      resendSec: state.pendingResetResendSec,
-    });
-    timer = countdown;
-    const errBox = document.getElementById('rp-err');
-
-    document.getElementById('rp-code-form').onsubmit = async (e) => {
-      e.preventDefault();
-      errBox.innerHTML = '';
-      try {
-        const res = await api('/api/auth/reset-password/verify-code', {
-          method: 'POST',
-          body: { email: state.pendingResetEmail, code: document.getElementById('rp-code').value.trim() },
-        });
-        countdown.stop();
-        state.pendingResetToken = res.resetToken;
-        renderStep2NewPassword();
-      } catch (err) {
-        errBox.innerHTML = noticeBox('danger', err.message);
-      }
-    };
-
-    document.getElementById('rp-resend').onclick = async () => {
-      errBox.innerHTML = '';
-      try {
-        const res = await api('/api/auth/forgot-password', { method: 'POST', body: { email: state.pendingResetEmail } });
-        countdown.reset(res.expiresAt, res.resendAfterSec);
-        errBox.innerHTML = noticeBox('success', 'New code sent. Check your inbox or spam folder.');
-      } catch (err) {
-        errBox.innerHTML = noticeBox('warning', err.message);
-      }
-    };
-
-    const pkBtn = document.getElementById('rp-alt-passkey');
-    if (pkBtn) {
-      pkBtn.onclick = async () => {
-        errBox.innerHTML = '';
-        try {
-          const res = await api('/api/auth/reset-password/verify-passkey', {
-            method: 'POST',
-            body: { email: state.pendingResetEmail },
-          });
-          countdown.stop();
-          state.pendingResetToken = res.resetToken;
-          renderStep2NewPassword();
-        } catch (err) {
-          errBox.innerHTML = noticeBox('danger', err.message);
-        }
-      };
-    }
-
-    const totpToggle = document.getElementById('rp-alt-totp-toggle');
-    const totpForm = document.getElementById('rp-totp-form');
-    if (totpToggle && totpForm) {
-      totpToggle.onclick = () => {
-        totpForm.hidden = !totpForm.hidden;
-        if (!totpForm.hidden) document.getElementById('rp-totp-code').focus();
-      };
-      totpForm.onsubmit = async (e) => {
-        e.preventDefault();
-        errBox.innerHTML = '';
-        try {
-          const res = await api('/api/auth/reset-password/verify-totp', {
-            method: 'POST',
-            body: { email: state.pendingResetEmail, code: document.getElementById('rp-totp-code').value.trim() },
-          });
-          countdown.stop();
-          state.pendingResetToken = res.resetToken;
-          renderStep2NewPassword();
-        } catch (err) {
-          errBox.innerHTML = noticeBox('danger', err.message);
-        }
-      };
-    }
-  };
+  let cooldownTimer;
 
   const renderStep2NewPassword = () => {
     root().innerHTML = isotopeHeroAuthLayout({
@@ -957,8 +830,145 @@ export function renderResetPassword() {
     };
   };
 
-  renderStep1VerifyCode();
-  return () => timer?.stop();
+  // Direct email link click: /reset-password?token=...&email=...
+  if (query.token && state.pendingResetEmail) {
+    root().innerHTML = isotopeHeroAuthLayout({
+      title: t('verify_reset_title'),
+      subtitle: state.pendingResetEmail,
+      backHref: '/forgot-password',
+      body: `
+        <div class="iso-card stack-sm text-center" style="justify-items:center;padding-block:var(--space-6);background:var(--bg-surface);">
+          <span class="cg iso-orbit" style="transform:scale(1.5);margin-bottom:var(--space-2);color:var(--brand-primary);" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <strong class="t-title-md">Verifying reset link…</strong>
+        </div>
+        <div id="rp-err"></div>
+      `,
+    });
+    bindGlobalUiHelpers();
+    try {
+      const res = await api('/api/auth/reset-password/verify-code', {
+        method: 'POST',
+        body: { email: state.pendingResetEmail, token: query.token },
+      });
+      state.pendingResetToken = res.resetToken;
+      renderStep2NewPassword();
+    } catch (err) {
+      const errBox = document.getElementById('rp-err');
+      if (errBox) errBox.innerHTML = noticeBox('danger', err.message);
+    }
+    return;
+  }
+
+  const renderStep1WaitForLink = () => {
+    const altHtml = hasAlt ? `
+      <div class="auth-or">${t('try_another_way')}</div>
+      <div class="stack-sm">
+        ${methods.passkey ? `
+          <button type="button" id="rp-alt-passkey" class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act">
+            ${icon('key', 'icon-sm')}<span>${t('use_passkey')}</span>
+          </button>` : ''}
+        ${methods.totp ? `
+          <button type="button" id="rp-alt-totp-toggle" class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act">
+            ${icon('shield', 'icon-sm')}<span>${t('use_totp')}</span>
+          </button>
+          <form id="rp-totp-form" class="stack-sm" hidden style="padding-top:var(--space-1);">
+            <input class="iso-field t-kpi text-center num" id="rp-totp-code" maxlength="6" inputmode="numeric" placeholder="000000" required>
+            <button type="submit" class="iso-btn iso-btn--primary iso-btn--pill iso-btn--block iso-act">${t('verify_totp_btn')}</button>
+          </form>` : ''}
+      </div>
+    ` : '';
+
+    root().innerHTML = isotopeHeroAuthLayout({
+      title: t('verify_reset_title'),
+      subtitle: state.pendingResetEmail,
+      backHref: '/forgot-password',
+      body: `
+        <div class="iso-card stack-sm text-center" style="justify-items:center;padding-block:var(--space-6);background:var(--bg-surface);">
+          <span class="cg iso-orbit" style="transform:scale(1.5);margin-bottom:var(--space-2);color:var(--brand-primary);" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <strong class="t-title-md">Reset link sent</strong>
+          <p class="t-caption secondary" style="max-width:20rem;">Open the link we sent to your inbox (or spam) to set a new password. The link expires in 15 minutes.</p>
+        </div>
+        <div id="rp-err"></div>
+        <div class="row-between">
+          <button type="button" id="rp-resend" class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.75rem;">${t('resend_code')}</button>
+          <a href="/forgot-password" data-link class="iso-btn iso-btn--quiet iso-act">${t('change_email')}</a>
+        </div>
+        ${altHtml}
+      `,
+    });
+    bindGlobalUiHelpers();
+
+    const errBox = document.getElementById('rp-err');
+    const resendBtn = document.getElementById('rp-resend');
+    const startCooldown = (sec = 60) => {
+      let left = sec;
+      resendBtn.disabled = true;
+      clearInterval(cooldownTimer);
+      resendBtn.textContent = `${t('resend_code')} (${left}s)`;
+      cooldownTimer = setInterval(() => {
+        left -= 1;
+        if (left > 0) resendBtn.textContent = `${t('resend_code')} (${left}s)`;
+        else { clearInterval(cooldownTimer); resendBtn.disabled = false; resendBtn.textContent = t('resend_code'); }
+      }, 1000);
+    };
+    if (state.pendingResetResendSec > 0) startCooldown(state.pendingResetResendSec);
+
+    resendBtn.onclick = async () => {
+      errBox.innerHTML = '';
+      try {
+        const res = await api('/api/auth/forgot-password', { method: 'POST', body: { email: state.pendingResetEmail } });
+        startCooldown(res.resendAfterSec || 60);
+        errBox.innerHTML = noticeBox('success', 'New reset link sent. Check your inbox or spam folder.');
+      } catch (err) {
+        errBox.innerHTML = noticeBox('warning', err.message);
+      }
+    };
+
+    const pkBtn = document.getElementById('rp-alt-passkey');
+    if (pkBtn) {
+      pkBtn.onclick = async () => {
+        errBox.innerHTML = '';
+        try {
+          const res = await api('/api/auth/reset-password/verify-passkey', {
+            method: 'POST',
+            body: { email: state.pendingResetEmail },
+          });
+          clearInterval(cooldownTimer);
+          state.pendingResetToken = res.resetToken;
+          renderStep2NewPassword();
+        } catch (err) {
+          errBox.innerHTML = noticeBox('danger', err.message);
+        }
+      };
+    }
+
+    const totpToggle = document.getElementById('rp-alt-totp-toggle');
+    const totpForm = document.getElementById('rp-totp-form');
+    if (totpToggle && totpForm) {
+      totpToggle.onclick = () => {
+        totpForm.hidden = !totpForm.hidden;
+        if (!totpForm.hidden) document.getElementById('rp-totp-code').focus();
+      };
+      totpForm.onsubmit = async (e) => {
+        e.preventDefault();
+        errBox.innerHTML = '';
+        try {
+          const res = await api('/api/auth/reset-password/verify-totp', {
+            method: 'POST',
+            body: { email: state.pendingResetEmail, code: document.getElementById('rp-totp-code').value.trim() },
+          });
+          clearInterval(cooldownTimer);
+          state.pendingResetToken = res.resetToken;
+          renderStep2NewPassword();
+        } catch (err) {
+          errBox.innerHTML = noticeBox('danger', err.message);
+        }
+      };
+    }
+  };
+
+  renderStep1WaitForLink();
+  return () => clearInterval(cooldownTimer);
 }
 
 /* === /terms & /privacy === */

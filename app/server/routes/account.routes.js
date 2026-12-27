@@ -9,7 +9,7 @@ import {
 import { HttpError, sendJson, getClientIp } from '../utils/http.js';
 import { requireAuth, requireOnboarded, verifyStepUp } from '../middleware/auth.js';
 import { listActiveSessions, revokeSession, revokeAllUserSessions } from '../services/session.service.js';
-import { issueCode, verifyCode } from '../services/code.service.js';
+import { issueLinkToken, verifyLinkToken } from '../services/code.service.js';
 import { validateNewPassword, logAudit, queueEmail } from '../services/security.service.js';
 import { getActiveMembership } from '../services/route-guard.service.js';
 
@@ -55,7 +55,7 @@ export function registerAccountRoutes(router) {
     sendJson(res, 200, { ok: true, fullName, phone });
   });
 
-  // Email change (requires 6-digit code on NEW email + security alert to OLD email)
+  // Email change (requires verification link on NEW email + security alert to OLD email)
   router.post('/api/account/email/request-change', (req, res, body) => {
     const { user } = requireOnboarded(req);
     const newEmail = assertValidEmail(body.newEmail);
@@ -63,12 +63,13 @@ export function registerAccountRoutes(router) {
     const taken = getDb().prepare('SELECT id FROM users WHERE email = ?').get(newEmail);
     if (taken) throw new HttpError(409, 'EMAIL_EXISTS', 'That email is already used by another account.');
 
-    const info = issueCode({
+    const info = issueLinkToken({
       userId: user.id,
       targetEmail: newEmail,
       purpose: 'change_email',
+      linkPath: '/onboarding/profile',
       emailSubject: 'Confirm your new Isotope email',
-      emailIntro: `Enter this 6-digit code to move your Isotope account to ${newEmail}.`,
+      emailIntro: `Open the link below to move your Isotope account to ${newEmail}.`,
     });
     sendJson(res, 200, { ok: true, newEmail, ...info });
   });
@@ -76,7 +77,9 @@ export function registerAccountRoutes(router) {
   router.post('/api/account/email/confirm-change', (req, res, body) => {
     const { user } = requireOnboarded(req);
     const newEmail = assertValidEmail(body.newEmail);
-    verifyCode({ targetEmail: newEmail, purpose: 'change_email', submittedCode: body.code });
+    const token = String(body.token || '').trim();
+    if (!token) throw new HttpError(400, 'LINK_INVALID', 'A valid confirmation link is required.');
+    verifyLinkToken({ targetEmail: newEmail, purpose: 'change_email', token });
 
     const oldEmail = user.email;
     getDb().prepare('UPDATE users SET email = ?, email_verified = 1, updated_at = ? WHERE id = ?').run(newEmail, nowIso(), user.id);

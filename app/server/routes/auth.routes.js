@@ -9,7 +9,7 @@ import {
 } from '../utils/time-and-validation.js';
 import { HttpError, sendJson, getClientIp } from '../utils/http.js';
 import { createSession, revokeSession, revokeAllUserSessions } from '../services/session.service.js';
-import { issueCode, verifyCode, getActiveCodeStatus } from '../services/code.service.js';
+import { issueLinkToken, verifyLinkToken } from '../services/code.service.js';
 import {
   checkRateLimit, resetRateLimit, validateNewPassword, logAudit, notifyUser, queueEmail,
 } from '../services/security.service.js';
@@ -17,7 +17,7 @@ import { resolveNextRoute, getActiveMembership } from '../services/route-guard.s
 import { requireAuth } from '../middleware/auth.js';
 
 const GENERIC_LOGIN_ERR = 'Email/phone or password is incorrect.';
-const GENERIC_FORGOT_MSG = 'If an account matches that email, we have sent a 6-digit reset code.';
+const GENERIC_FORGOT_MSG = 'If an account matches that email, we have sent a password reset link.';
 
 function safeUserPayload(user, csrfToken) {
   const membership = getActiveMembership(user.id);
@@ -113,12 +113,13 @@ export function registerAuthRoutes(router) {
       `).run(userId, fullName, email, phone, hashPassword(password), dob, now, SECURITY.TERMS_VERSION, now, guardianStatus, now, now);
     }
 
-    const codeInfo = issueCode({
+    const linkInfo = issueLinkToken({
       userId,
       targetEmail: email,
       purpose: 'verify_email',
+      linkPath: '/verify-email',
       emailSubject: 'Verify your Isotope email',
-      emailIntro: `Hi ${fullName}, enter this 6-digit code to verify your email address.`,
+      emailIntro: `Hi ${fullName}, open the link below to verify your email address.`,
     });
 
     const { cookie, csrfToken } = createSession(userId, req);
@@ -128,7 +129,7 @@ export function registerAuthRoutes(router) {
       authenticated: true,
       nextRoute: '/verify-email',
       csrfToken,
-      codeInfo,
+      linkInfo,
       user: {
         id: userId, fullName, email, emailVerified: false, phone, phoneVerified: false,
         dateOfBirth: dob, profileComplete: true, guardianConsentStatus: guardianStatus,
@@ -430,32 +431,46 @@ export function registerAuthRoutes(router) {
   // Email verification status
   router.get('/api/auth/verify-email/status', (req, res) => {
     const { user } = requireAuth(req);
-    const status = getActiveCodeStatus(user.email, 'verify_email');
-    sendJson(res, 200, { email: user.email, emailVerified: user.emailVerified, ...status });
+    sendJson(res, 200, { email: user.email, emailVerified: user.emailVerified });
   });
 
-  // Email verification submit
+  // Email verification via single-use link token
   router.post('/api/auth/verify-email', (req, res, body) => {
-    const { user, session } = requireAuth(req);
-    checkRateLimit(`vemail:${user.id}`, { max: 12, windowMs: 10 * 60 * 1000 });
-    verifyCode({ targetEmail: user.email, purpose: 'verify_email', submittedCode: body.code });
+    const email = normalizeEmail(body.email || req.auth?.user?.email);
+    const token = String(body.token || '').trim();
+    if (!email || !token) {
+      throw new HttpError(400, 'LINK_INVALID', 'A valid verification link is required.');
+    }
+    checkRateLimit(`vemail:${email}`, { max: 20, windowMs: 10 * 60 * 1000 });
+    const row = verifyLinkToken({ targetEmail: email, purpose: 'verify_email', token });
 
-    getDb().prepare('UPDATE users SET email_verified = 1, updated_at = ? WHERE id = ?').run(nowIso(), user.id);
-    const updatedUser = { ...user, emailVerified: true };
-    logAudit({ actorUserId: user.id, action: 'auth.email_verified', targetType: 'user', targetId: user.id, ipAddress: getClientIp(req) });
-    sendJson(res, 200, { ok: true, ...safeUserPayload(updatedUser, session.csrfToken) });
+    const db = getDb();
+    const userRow = db.prepare('SELECT id FROM users WHERE email = ? AND deleted_at IS NULL').get(email);
+    const targetUserId = row.user_id || userRow?.id;
+    if (!targetUserId) {
+      throw new HttpError(400, 'LINK_INVALID', 'Verification link does not match an active account.');
+    }
+    db.prepare('UPDATE users SET email_verified = 1, updated_at = ? WHERE id = ?').run(nowIso(), targetUserId);
+    logAudit({ actorUserId: targetUserId, action: 'auth.email_verified', targetType: 'user', targetId: targetUserId, ipAddress: getClientIp(req) });
+
+    if (req.auth && req.auth.user.id === targetUserId) {
+      const updatedUser = { ...req.auth.user, emailVerified: true };
+      return sendJson(res, 200, { ok: true, ...safeUserPayload(updatedUser, req.auth.session.csrfToken) });
+    }
+    return sendJson(res, 200, { ok: true, verified: true, nextRoute: '/login' });
   });
 
-  // Resend verification code
+  // Resend verification link
   router.post('/api/auth/verify-email/resend', (req, res) => {
     const { user } = requireAuth(req);
     if (user.emailVerified) return sendJson(res, 200, { ok: true, alreadyVerified: true });
-    const info = issueCode({
+    const info = issueLinkToken({
       userId: user.id,
       targetEmail: user.email,
       purpose: 'verify_email',
-      emailSubject: 'Your new Isotope verification code',
-      emailIntro: `Hi ${user.fullName}, here is your new 6-digit verification code. Any previous code is now invalid.`,
+      linkPath: '/verify-email',
+      emailSubject: 'Your new Isotope verification link',
+      emailIntro: `Hi ${user.fullName}, open the link below to verify your email address. Any previous link is now invalid.`,
     });
     sendJson(res, 200, { ok: true, ...info });
   });
@@ -469,12 +484,13 @@ export function registerAuthRoutes(router) {
     if (taken) throw new HttpError(409, 'EMAIL_EXISTS', 'That email is already registered.');
 
     getDb().prepare('UPDATE users SET email = ?, updated_at = ? WHERE id = ?').run(newEmail, nowIso(), user.id);
-    const info = issueCode({
+    const info = issueLinkToken({
       userId: user.id,
       targetEmail: newEmail,
       purpose: 'verify_email',
+      linkPath: '/verify-email',
       emailSubject: 'Verify your updated Isotope email',
-      emailIntro: `Enter this 6-digit code to verify ${newEmail}.`,
+      emailIntro: `Open the link below to verify ${newEmail}.`,
     });
     sendJson(res, 200, { ok: true, email: newEmail, ...info });
   });
@@ -506,12 +522,12 @@ export function registerAuthRoutes(router) {
     getDb().prepare(`UPDATE users SET guardian_email = ?, guardian_consent_status = 'pending', updated_at = ? WHERE id = ?`)
       .run(guardianEmail, nowIso(), user.id);
 
-    const info = issueCode({
+    const info = issueLinkToken({
       userId: user.id,
       targetEmail: guardianEmail,
       purpose: 'guardian_consent',
+      linkPath: '/guardian-consent',
       expiryMs: SECURITY.GUARDIAN_LINK_EXPIRY_MS,
-      isLinkToken: true,
       emailSubject: `Guardian consent request for ${user.fullName} — Isotope`,
       emailIntro: `${user.fullName} (${user.email}) is under 18 and asked to use Isotope shared-mess accounting. Under the Bangladesh Personal Data Protection Act 2026, your consent is required.`,
     });
@@ -523,7 +539,7 @@ export function registerAuthRoutes(router) {
     const token = String(body.token || '').trim();
     if (!email || !token) throw new HttpError(400, 'INVALID_TOKEN', 'Consent link token is required.');
 
-    const row = verifyCode({ targetEmail: email, purpose: 'guardian_consent', submittedCode: token });
+    const row = verifyLinkToken({ targetEmail: email, purpose: 'guardian_consent', token });
     if (!row.user_id) throw new HttpError(400, 'INVALID_TOKEN', 'Consent link is invalid.');
 
     const now = nowIso();
@@ -559,15 +575,16 @@ export function registerAuthRoutes(router) {
       });
     }
 
-    let expiresAt = new Date(Date.now() + SECURITY.CODE_EXPIRY_MS).toISOString();
+    let expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
     let resendAfterSec = Math.ceil(SECURITY.CODE_RESEND_COOLDOWN_MS / 1000);
     if (userRow && !body.skipSend) {
-      const info = issueCode({
+      const info = issueLinkToken({
         userId: userRow.id,
         targetEmail: userRow.email,
         purpose: 'reset_password',
+        linkPath: '/reset-password',
         emailSubject: 'Reset your Isotope password',
-        emailIntro: `Hi ${userRow.full_name}, use this 6-digit code to reset your password.`,
+        emailIntro: `Hi ${userRow.full_name}, open the link below to reset your password.`,
       });
       expiresAt = info.expiresAt;
       resendAfterSec = info.resendAfterSec;
@@ -601,15 +618,12 @@ export function registerAuthRoutes(router) {
     if (!verifyTotp(userRow.totp_secret, totpCode)) {
       throw new HttpError(400, 'TOTP_INVALID', 'Incorrect 6-digit authenticator code. Try again.');
     }
-    const info = issueCode({
+    const info = issueLinkToken({
       userId: userRow.id,
       targetEmail: email,
       purpose: 'step_up',
       expiryMs: 5 * 60 * 1000,
-      isLinkToken: true,
       skipCooldown: true,
-      emailSubject: 'Authenticator verified for password reset',
-      emailIntro: 'Your Google Authenticator code was verified. Set your new password within 5 minutes.',
     });
     sendJson(res, 200, { ok: true, resetToken: info.devToken });
   });
@@ -625,52 +639,46 @@ export function registerAuthRoutes(router) {
     if (!userRow || !userRow.passkey_credential_id) {
       throw new HttpError(400, 'NO_PASSKEY', 'No passkey is enabled on this account.');
     }
-    const info = issueCode({
+    const info = issueLinkToken({
       userId: userRow.id,
       targetEmail: email,
       purpose: 'step_up',
       expiryMs: 5 * 60 * 1000,
-      isLinkToken: true,
       skipCooldown: true,
-      emailSubject: 'Passkey verified for password reset',
-      emailIntro: 'Your passkey was verified. Set your new password within 5 minutes.',
     });
     sendJson(res, 200, { ok: true, resetToken: info.devToken });
   });
 
-  // Step 1 of reset password: verify 6-digit code -> issue short-lived single-use resetToken
+  // Step 1 of reset password: verify link token -> issue short-lived single-use resetToken
   router.post('/api/auth/reset-password/verify-code', (req, res, body) => {
     const ip = getClientIp(req);
-    checkRateLimit(`reset_code:${ip}`, { max: 15, windowMs: 15 * 60 * 1000 });
+    checkRateLimit(`reset_link:${ip}`, { max: 15, windowMs: 15 * 60 * 1000 });
     const email = normalizeEmail(body.email);
-    const code = String(body.code || '').trim();
+    const token = String(body.token || '').trim();
     if (!isValidEmail(email)) throw new HttpError(400, 'INVALID_EMAIL', 'Enter your email address.');
-    verifyCode({ targetEmail: email, purpose: 'reset_password', submittedCode: code });
+    verifyLinkToken({ targetEmail: email, purpose: 'reset_password', token });
 
     const userRow = getDb().prepare('SELECT id FROM users WHERE email = ? AND deleted_at IS NULL').get(email);
-    if (!userRow) throw new HttpError(400, 'CODE_INVALID', 'Invalid or expired code.');
+    if (!userRow) throw new HttpError(400, 'LINK_INVALID', 'Invalid or expired reset link.');
 
     // Store a short-lived single-use token (5 min) using the existing verification_codes table
-    const info = issueCode({
+    const info = issueLinkToken({
       userId: userRow.id,
       targetEmail: email,
       purpose: 'step_up',
       expiryMs: 5 * 60 * 1000,
-      isLinkToken: true,
       skipCooldown: true,
-      emailSubject: 'Password reset code verified',
-      emailIntro: 'Your reset code was verified. Finish setting your new password within 5 minutes.',
     });
     sendJson(res, 200, { ok: true, resetToken: info.devToken });
   });
 
-  // Step 2 of reset password: set New + Repeat Password using verified resetToken (or legacy code)
+  // Step 2 of reset password: set New + Repeat Password using verified resetToken or reset link token
   router.post('/api/auth/reset-password', (req, res, body) => {
     const ip = getClientIp(req);
     checkRateLimit(`reset:${ip}`, { max: 10, windowMs: 15 * 60 * 1000 });
     const email = normalizeEmail(body.email);
     const resetToken = String(body.resetToken || '').trim();
-    const code = String(body.code || '').trim();
+    const linkToken = String(body.token || '').trim();
     const newPassword = String(body.newPassword || '');
     const repeatPassword = body.repeatPassword !== undefined ? String(body.repeatPassword) : newPassword;
 
@@ -681,14 +689,14 @@ export function registerAuthRoutes(router) {
     }
 
     if (resetToken) {
-      verifyCode({ targetEmail: email, purpose: 'step_up', submittedCode: resetToken });
+      verifyLinkToken({ targetEmail: email, purpose: 'step_up', token: resetToken });
     } else {
-      verifyCode({ targetEmail: email, purpose: 'reset_password', submittedCode: code });
+      verifyLinkToken({ targetEmail: email, purpose: 'reset_password', token: linkToken });
     }
 
     const db = getDb();
     const userRow = db.prepare('SELECT id, full_name, email FROM users WHERE email = ? AND deleted_at IS NULL').get(email);
-    if (!userRow) throw new HttpError(400, 'CODE_INVALID', 'Invalid or expired code.');
+    if (!userRow) throw new HttpError(400, 'LINK_INVALID', 'Invalid or expired reset link.');
 
     withTransaction((tx) => {
       tx.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(hashPassword(newPassword), nowIso(), userRow.id);
