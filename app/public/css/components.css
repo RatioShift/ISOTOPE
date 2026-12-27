@@ -40,11 +40,14 @@ h1, h2, h3, h4, p { margin: 0; }
 /* Bangla typographic safety (no letter-spacing, min-height safety) */
 :lang(bn) { letter-spacing: 0 !important; }
 
-/* Wordmark: first 'o' light 200, second 'o' bold 700 */
-.wordmark {
-  font-family: var(--font-sans);
+/* Wordmark: first 'o' light 200, second 'o' bold 700 — always Latin spacing even in Bangla mode */
+.wordmark,
+:lang(bn) .wordmark {
+  font-family: var(--font-sans) !important;
   font-weight: var(--weight-semibold);
-  letter-spacing: -0.01em;
+  font-size: 1.125rem;
+  line-height: 1;
+  letter-spacing: -0.015em !important;
   color: var(--text-primary);
   display: inline-flex;
   align-items: baseline;

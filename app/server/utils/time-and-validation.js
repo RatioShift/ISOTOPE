@@ -92,9 +92,12 @@ export function isValidPhone(phone) {
 
 /* === Global DRY Validators (used across Auth, Complete Profile, Profile Edit & Account) === */
 export function assertValidFullName(raw) {
-  const name = String(raw || '').trim();
+  const name = String(raw || '').replace(/\s+/g, ' ').trim();
   if (name.length < 2 || name.length > 80) {
     throw new HttpError(400, 'INVALID_NAME', 'Enter your full name (2–80 characters).');
+  }
+  if (!/^[\p{L}\p{M}][\p{L}\p{M}\s.'’-]*$/u.test(name)) {
+    throw new HttpError(400, 'INVALID_NAME', 'Use letters only for your name (no numbers or special symbols).');
   }
   return name;
 }

@@ -1,5 +1,5 @@
 /* Crypto helpers: scrypt password hashing (OWASP memory-hard; swap-in ready for Argon2id),
- * SHA-256 token/code hashing, crypto-random IDs & 6-digit OTPs, constant-time comparisons.
+ * SHA-256 token hashing, crypto-random IDs & link tokens, constant-time comparisons.
  */
 import crypto from 'node:crypto';
 

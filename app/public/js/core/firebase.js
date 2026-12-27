@@ -74,7 +74,7 @@ export async function reloadAndGetFirebaseIdToken() {
 export async function sendFirebasePasswordReset(email) {
   const { auth, sendPasswordResetEmail } = await getFirebaseClients();
   const actionCodeSettings = {
-    url: `${window.location.origin}/reset-password`,
+    url: `${window.location.origin}/login?reset=success`,
     handleCodeInApp: true,
   };
   try {
