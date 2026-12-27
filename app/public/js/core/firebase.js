@@ -46,13 +46,30 @@ export async function getFirebaseClients() {
   return firebaseAppPromise;
 }
 
+/* DRY helper: attach continue URL so Firebase redirects back into Isotope automatically */
+async function sendWithContinueUrl(sendFn, continuePath) {
+  const actionCodeSettings = {
+    url: `${window.location.origin}${continuePath}`,
+    handleCodeInApp: false,
+  };
+  try {
+    await sendFn(actionCodeSettings);
+  } catch (err) {
+    if (err?.code === 'auth/unauthorized-continue-uri' || err?.code === 'auth/invalid-continue-uri') {
+      await sendFn();
+    } else {
+      throw err;
+    }
+  }
+}
+
 export async function signUpWithFirebaseEmail(email, password, fullName) {
   const { auth, createUserWithEmailAndPassword, sendEmailVerification, updateProfile } = await getFirebaseClients();
   const cred = await createUserWithEmailAndPassword(auth, email, password);
   if (fullName) {
     await updateProfile(cred.user, { displayName: fullName }).catch(() => {});
   }
-  await sendEmailVerification(cred.user);
+  await sendWithContinueUrl((opts) => sendEmailVerification(cred.user, opts), '/hub?verified=1');
   const idToken = await cred.user.getIdToken();
   return { idToken, uid: cred.user.uid, emailVerified: cred.user.emailVerified };
 }
@@ -60,7 +77,7 @@ export async function signUpWithFirebaseEmail(email, password, fullName) {
 export async function resendFirebaseVerificationEmail() {
   const { auth, sendEmailVerification } = await getFirebaseClients();
   if (!auth.currentUser) throw new Error('Please sign up or sign in again.');
-  await sendEmailVerification(auth.currentUser);
+  await sendWithContinueUrl((opts) => sendEmailVerification(auth.currentUser, opts), '/hub?verified=1');
 }
 
 export async function reloadAndGetFirebaseIdToken() {
@@ -73,20 +90,7 @@ export async function reloadAndGetFirebaseIdToken() {
 
 export async function sendFirebasePasswordReset(email) {
   const { auth, sendPasswordResetEmail } = await getFirebaseClients();
-  const actionCodeSettings = {
-    url: `${window.location.origin}/login?reset=success`,
-    handleCodeInApp: true,
-  };
-  try {
-    await sendPasswordResetEmail(auth, email, actionCodeSettings);
-  } catch (err) {
-    // Fallback if domain is not yet added under Authorized Domains in Firebase Console
-    if (err?.code === 'auth/unauthorized-continue-uri' || err?.code === 'auth/invalid-continue-uri') {
-      await sendPasswordResetEmail(auth, email);
-    } else {
-      throw err;
-    }
-  }
+  await sendWithContinueUrl((opts) => sendPasswordResetEmail(auth, email, opts), '/login?reset=success');
 }
 
 export async function signInWithFirebaseEmail(email, password) {
