@@ -17,7 +17,35 @@ import { resolveNextRoute, getActiveMembership } from '../services/route-guard.s
 import { requireAuth } from '../middleware/auth.js';
 
 const GENERIC_LOGIN_ERR = 'Email/phone or password is incorrect.';
-const GENERIC_FORGOT_MSG = 'If an account matches that email, we have sent a password reset link.';
+
+/* Single source-of-truth DB row -> client user payload mapper (DRY) */
+function mapUserRow(userRow) {
+  return {
+    id: userRow.id,
+    fullName: userRow.full_name,
+    email: userRow.email,
+    emailVerified: Boolean(userRow.email_verified),
+    phone: userRow.phone || '',
+    altPhone: userRow.alt_phone || '',
+    phoneVerified: Boolean(userRow.phone_verified),
+    dateOfBirth: userRow.date_of_birth || '',
+    address: userRow.address || '',
+    permanentAddress: userRow.permanent_address || '',
+    bloodGroup: userRow.blood_group || '',
+    occupation: userRow.occupation || '',
+    emergencyContactName: userRow.emergency_contact_name || '',
+    emergencyContactPhone: userRow.emergency_contact_phone || '',
+    bio: userRow.bio || '',
+    profileComplete: Boolean(userRow.profile_complete),
+    guardianEmail: userRow.guardian_email || '',
+    guardianConsentStatus: userRow.guardian_consent_status,
+    hasGoogle: Boolean(userRow.google_sub),
+    hasPasskey: Boolean(userRow.passkey_credential_id),
+    passkeyLabel: userRow.passkey_label || '',
+    hasPassword: Boolean(userRow.password_hash),
+    photoUrl: userRow.photo_url || '',
+  };
+}
 
 function safeUserPayload(user, csrfToken) {
   const membership = getActiveMembership(user.id);
@@ -171,22 +199,7 @@ export function registerAuthRoutes(router) {
     if (req.auth) revokeSession(req.auth.session.id);
     const { cookie, csrfToken } = createSession(userRow.id, req);
 
-    const userObj = {
-      id: userRow.id,
-      fullName: userRow.full_name,
-      email: userRow.email,
-      emailVerified: Boolean(userRow.email_verified),
-      phone: userRow.phone || '',
-      phoneVerified: Boolean(userRow.phone_verified),
-      dateOfBirth: userRow.date_of_birth || '',
-      profileComplete: Boolean(userRow.profile_complete),
-      guardianEmail: userRow.guardian_email || '',
-      guardianConsentStatus: userRow.guardian_consent_status,
-      hasGoogle: Boolean(userRow.google_sub),
-      hasPasskey: Boolean(userRow.passkey_credential_id),
-      passkeyLabel: userRow.passkey_label || '',
-      hasPassword: true,
-    };
+    const userObj = mapUserRow(userRow);
 
     logAudit({ actorUserId: userRow.id, action: 'auth.login', targetType: 'user', targetId: userRow.id, ipAddress: ip });
     sendJson(res, 200, { authenticated: true, ...safeUserPayload(userObj, csrfToken) }, { 'Set-Cookie': cookie });
@@ -320,30 +333,7 @@ export function registerAuthRoutes(router) {
 
     if (req.auth) revokeSession(req.auth.session.id);
     const { cookie, csrfToken } = createSession(userRow.id, req);
-    const userObj = {
-      id: userRow.id,
-      fullName: userRow.full_name,
-      email: userRow.email,
-      emailVerified: Boolean(userRow.email_verified),
-      phone: userRow.phone || '',
-      altPhone: userRow.alt_phone || '',
-      phoneVerified: Boolean(userRow.phone_verified),
-      dateOfBirth: userRow.date_of_birth || '',
-      address: userRow.address || '',
-      permanentAddress: userRow.permanent_address || '',
-      bloodGroup: userRow.blood_group || '',
-      occupation: userRow.occupation || '',
-      emergencyContactName: userRow.emergency_contact_name || '',
-      emergencyContactPhone: userRow.emergency_contact_phone || '',
-      bio: userRow.bio || '',
-      profileComplete: Boolean(userRow.profile_complete),
-      guardianEmail: userRow.guardian_email || '',
-      guardianConsentStatus: userRow.guardian_consent_status,
-      hasGoogle: Boolean(userRow.google_sub),
-      hasPasskey: Boolean(userRow.passkey_credential_id),
-      hasPassword: true,
-      photoUrl: userRow.photo_url || '',
-    };
+    const userObj = mapUserRow(userRow);
     logAudit({ actorUserId: userRow.id, action: 'auth.firebase_login', targetType: 'user', targetId: userRow.id, ipAddress: ip });
     sendJson(res, 200, { authenticated: true, ...safeUserPayload(userObj, csrfToken) }, { 'Set-Cookie': cookie });
   });
@@ -459,30 +449,7 @@ export function registerAuthRoutes(router) {
 
     if (req.auth) revokeSession(req.auth.session.id);
     const { cookie, csrfToken } = createSession(userRow.id, req);
-    const userObj = {
-      id: userRow.id,
-      fullName: userRow.full_name,
-      email: userRow.email,
-      emailVerified: Boolean(userRow.email_verified),
-      phone: userRow.phone || '',
-      altPhone: userRow.alt_phone || '',
-      phoneVerified: Boolean(userRow.phone_verified),
-      dateOfBirth: userRow.date_of_birth || '',
-      address: userRow.address || '',
-      permanentAddress: userRow.permanent_address || '',
-      bloodGroup: userRow.blood_group || '',
-      occupation: userRow.occupation || '',
-      emergencyContactName: userRow.emergency_contact_name || '',
-      emergencyContactPhone: userRow.emergency_contact_phone || '',
-      bio: userRow.bio || '',
-      profileComplete: Boolean(userRow.profile_complete),
-      guardianEmail: userRow.guardian_email || '',
-      guardianConsentStatus: userRow.guardian_consent_status,
-      hasGoogle: true,
-      hasPasskey: Boolean(userRow.passkey_credential_id),
-      hasPassword: Boolean(userRow.password_hash),
-      photoUrl: userRow.photo_url || '',
-    };
+    const userObj = mapUserRow(userRow);
     sendJson(res, 200, { authenticated: true, ...safeUserPayload(userObj, csrfToken) }, { 'Set-Cookie': cookie });
   });
 
@@ -501,15 +468,7 @@ export function registerAuthRoutes(router) {
     }
     if (req.auth) revokeSession(req.auth.session.id);
     const { cookie, csrfToken } = createSession(userRow.id, req);
-    const userObj = {
-      id: userRow.id, fullName: userRow.full_name, email: userRow.email,
-      emailVerified: Boolean(userRow.email_verified), phone: userRow.phone || '',
-      phoneVerified: Boolean(userRow.phone_verified), dateOfBirth: userRow.date_of_birth || '',
-      profileComplete: Boolean(userRow.profile_complete), guardianEmail: userRow.guardian_email || '',
-      guardianConsentStatus: userRow.guardian_consent_status,
-      hasGoogle: Boolean(userRow.google_sub), hasPasskey: true,
-      passkeyLabel: userRow.passkey_label || '', hasPassword: Boolean(userRow.password_hash),
-    };
+    const userObj = mapUserRow(userRow);
     logAudit({ actorUserId: userRow.id, action: 'auth.passkey_login', targetType: 'user', targetId: userRow.id, ipAddress: getClientIp(req) });
     sendJson(res, 200, { authenticated: true, ...safeUserPayload(userObj, csrfToken) }, { 'Set-Cookie': cookie });
   });

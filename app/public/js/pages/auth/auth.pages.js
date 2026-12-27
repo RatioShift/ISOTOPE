@@ -8,7 +8,7 @@ import {
 } from '../../core/firebase.js';
 import { navigate } from '../../core/router.js';
 import { icon } from '../../ui/icons.js';
-import { esc, formatCountdown, validateClientFields } from '../../ui/format.js';
+import { esc, validateClientFields } from '../../ui/format.js';
 import {
   authLayout, isotopeHeroAuthLayout, googleLogoSvg, splitPasswordField,
   passwordField, noticeBox, bindGlobalUiHelpers, showToast,
@@ -17,38 +17,29 @@ import { t } from '../../ui/i18n.js';
 
 const root = () => document.getElementById('root');
 
-/* DRY reusable OTP countdown & resend cooldown controller */
-function startOtpCountdown({ expiryEl, resendBtn, expiresAt, resendSec }) {
-  let expiresMs = expiresAt ? new Date(expiresAt).getTime() : Date.now() + 3 * 60 * 1000;
-  let resendLeft = resendSec || 0;
-  const tick = () => {
-    const remaining = expiresMs - Date.now();
-    if (remaining > 0) {
-      expiryEl.textContent = formatCountdown(remaining);
-      expiryEl.classList.toggle('is-urgent', remaining <= 30000);
-    } else {
-      expiryEl.textContent = '00:00';
-      expiryEl.classList.add('is-urgent');
-    }
-    if (resendLeft > 0) {
-      resendBtn.disabled = true;
-      resendBtn.textContent = `${t('resend_code')} (${resendLeft}s)`;
-      resendLeft -= 1;
-    } else {
-      resendBtn.disabled = false;
-      resendBtn.textContent = t('resend_code');
-    }
+/* DRY reusable resend-link cooldown controller */
+function createResendCooldown(btn) {
+  let timer = null;
+  const stop = () => {
+    if (timer) { clearInterval(timer); timer = null; }
   };
-  tick();
-  const timer = setInterval(tick, 1000);
-  return {
-    reset(newExpiresAt, newResendSec) {
-      expiresMs = new Date(newExpiresAt).getTime();
-      resendLeft = newResendSec || 60;
-      tick();
-    },
-    stop() { clearInterval(timer); },
+  const start = (sec = 60) => {
+    let left = sec;
+    stop();
+    btn.disabled = true;
+    btn.textContent = `${t('resend_code')} (${left}s)`;
+    timer = setInterval(() => {
+      left -= 1;
+      if (left > 0) {
+        btn.textContent = `${t('resend_code')} (${left}s)`;
+      } else {
+        stop();
+        btn.disabled = false;
+        btn.textContent = t('resend_code');
+      }
+    }, 1000);
   };
+  return { start, stop };
 }
 
 const TERMS_FOOTER = `By continuing, you agree to Isotope's <a href="/terms" data-link>Terms</a> and <a href="/privacy" data-link>Privacy Policy</a>.`;
@@ -586,28 +577,17 @@ export async function renderVerifyEmail({ query = {} } = {}) {
   window.addEventListener('focus', onFocus);
   document.addEventListener('visibilitychange', onVis);
 
-  let cooldownTimer;
-  const startCooldown = (sec = 60) => {
-    let left = sec;
-    resendBtn.disabled = true;
-    clearInterval(cooldownTimer);
-    resendBtn.textContent = `${t('resend_code')} (${left}s)`;
-    cooldownTimer = setInterval(() => {
-      left -= 1;
-      if (left > 0) resendBtn.textContent = `${t('resend_code')} (${left}s)`;
-      else { clearInterval(cooldownTimer); resendBtn.disabled = false; resendBtn.textContent = t('resend_code'); }
-    }, 1000);
-  };
+  const cooldown = createResendCooldown(resendBtn);
 
   resendBtn.onclick = async () => {
     msgBox.innerHTML = '';
     try {
       if (isFirebase) {
         await resendFirebaseVerificationEmail();
-        startCooldown(60);
+        cooldown.start(60);
       } else {
         const res = await api('/api/auth/verify-email/resend', { method: 'POST' });
-        startCooldown(res.resendAfterSec || 60);
+        cooldown.start(res.resendAfterSec || 60);
       }
       msgBox.innerHTML = noticeBox('success', 'Verification link resent. Check your inbox or spam.');
     } catch (err) {
@@ -632,7 +612,7 @@ export async function renderVerifyEmail({ query = {} } = {}) {
 
   return () => {
     clearInterval(pollTimer);
-    clearInterval(cooldownTimer);
+    cooldown.stop();
     window.removeEventListener('focus', onFocus);
     document.removeEventListener('visibilitychange', onVis);
   };
@@ -919,7 +899,7 @@ export async function renderResetPassword({ query = {} } = {}) {
 
   const methods = state.pendingResetMethods || { passkey: false, totp: false };
   const hasAlt = Boolean(methods.passkey || methods.totp);
-  let cooldownTimer;
+  let cooldown = null;
 
   const renderStep2NewPassword = () => {
     root().innerHTML = isotopeHeroAuthLayout({
@@ -1046,24 +1026,14 @@ export async function renderResetPassword({ query = {} } = {}) {
 
     const errBox = document.getElementById('rp-err');
     const resendBtn = document.getElementById('rp-resend');
-    const startCooldown = (sec = 60) => {
-      let left = sec;
-      resendBtn.disabled = true;
-      clearInterval(cooldownTimer);
-      resendBtn.textContent = `${t('resend_code')} (${left}s)`;
-      cooldownTimer = setInterval(() => {
-        left -= 1;
-        if (left > 0) resendBtn.textContent = `${t('resend_code')} (${left}s)`;
-        else { clearInterval(cooldownTimer); resendBtn.disabled = false; resendBtn.textContent = t('resend_code'); }
-      }, 1000);
-    };
-    if (state.pendingResetResendSec > 0) startCooldown(state.pendingResetResendSec);
+    cooldown = createResendCooldown(resendBtn);
+    if (state.pendingResetResendSec > 0) cooldown.start(state.pendingResetResendSec);
 
     resendBtn.onclick = async () => {
       errBox.innerHTML = '';
       try {
         const res = await api('/api/auth/forgot-password', { method: 'POST', body: { email: state.pendingResetEmail } });
-        startCooldown(res.resendAfterSec || 60);
+        cooldown.start(res.resendAfterSec || 60);
         errBox.innerHTML = noticeBox('success', 'New reset link sent. Check your inbox or spam folder.');
       } catch (err) {
         errBox.innerHTML = noticeBox('warning', err.message);
@@ -1079,7 +1049,7 @@ export async function renderResetPassword({ query = {} } = {}) {
             method: 'POST',
             body: { email: state.pendingResetEmail },
           });
-          clearInterval(cooldownTimer);
+          cooldown.stop();
           state.pendingResetToken = res.resetToken;
           renderStep2NewPassword();
         } catch (err) {
@@ -1103,7 +1073,7 @@ export async function renderResetPassword({ query = {} } = {}) {
             method: 'POST',
             body: { email: state.pendingResetEmail, code: document.getElementById('rp-totp-code').value.trim() },
           });
-          clearInterval(cooldownTimer);
+          cooldown.stop();
           state.pendingResetToken = res.resetToken;
           renderStep2NewPassword();
         } catch (err) {
@@ -1114,7 +1084,7 @@ export async function renderResetPassword({ query = {} } = {}) {
   };
 
   renderStep1WaitForLink();
-  return () => clearInterval(cooldownTimer);
+  return () => cooldown?.stop();
 }
 
 /* === /terms & /privacy === */
