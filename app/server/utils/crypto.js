@@ -12,12 +12,6 @@ export function randomId(bytes = 16) {
   return crypto.randomBytes(bytes).toString('base64url');
 }
 
-export function randomNumericCode(digits = 6) {
-  const max = 10 ** digits;
-  const num = crypto.randomInt(0, max);
-  return String(num).padStart(digits, '0');
-}
-
 export function sha256(value) {
   return crypto.createHash('sha256').update(String(value)).digest('hex');
 }

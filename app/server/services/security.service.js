@@ -113,11 +113,9 @@ function buildIsotopeEmailHtml({ subject, bodyText, preview }) {
   const escHtml = (s) => String(s || '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const safeBody = escHtml(bodyText).replace(/\n/g, '<br>');
-  const isSixDigit = preview && /^\d{6}$/.test(String(preview));
-  const codeBlock = isSixDigit
-    ? `<div style="margin:20px 0;padding:18px;border-radius:12px;background:#F2F4F6;border:1px solid #E1E3E6;text-align:center;">
-         <div style="font-size:12px;color:#5D646D;margin-bottom:6px;">Your 6-digit verification code</div>
-         <div style="font-size:32px;font-weight:700;letter-spacing:6px;color:#141F2C;font-variant-numeric:tabular-nums;">${escHtml(preview)}</div>
+  const linkBlock = preview && String(preview).startsWith('/')
+    ? `<div style="margin:20px 0;text-align:center;">
+         <span style="display:inline-block;padding:12px 24px;border-radius:9999px;background:#141F2C;color:#FFFFFF;font-weight:600;font-size:14px;">${escHtml(preview)}</span>
        </div>`
     : '';
   return `<!doctype html>
@@ -127,7 +125,7 @@ function buildIsotopeEmailHtml({ subject, bodyText, preview }) {
     <div style="padding:24px;">
       <div style="font-size:18px;font-weight:700;color:#141F2C;margin-bottom:16px;">Is<span style="font-weight:200;">o</span>t<span style="font-weight:700;">o</span>pe</div>
       <h2 style="margin:0 0 12px;font-size:18px;color:#131A24;">${escHtml(subject)}</h2>
-      ${codeBlock}
+      ${linkBlock}
       <p style="margin:0;font-size:14px;line-height:1.6;color:#3D444E;">${safeBody}</p>
     </div>
     <div style="padding:14px 24px;background:#FDFDFE;border-top:1px solid #E7E9EB;font-size:12px;color:#5D646D;">

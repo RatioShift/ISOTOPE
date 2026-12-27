@@ -69,11 +69,29 @@ export async function renderProfileOverview() {
 }
 
 /* === /onboarding/profile === */
-export function renderProfileEdit() {
+export async function renderProfileEdit({ query = {} } = {}) {
   if (!state.user) return navigate('/login', { replace: true });
   const u = state.user;
   const bloodGroups = ['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
   const backHref = '/account/profile';
+
+  // Handle direct email-change confirmation link click: /onboarding/profile?token=...&email=...
+  let emailConfirmBanner = '';
+  if (query.token && query.email) {
+    try {
+      await api('/api/account/email/confirm-change', {
+        method: 'POST',
+        body: { newEmail: query.email, token: query.token },
+      });
+      await refreshSession();
+      syncUserToFirestore(state.user);
+      showToast('Email updated! Old email notified.');
+      navigate('/onboarding/profile', { replace: true });
+      return;
+    } catch (err) {
+      emailConfirmBanner = noticeBox('danger', err.message);
+    }
+  }
 
   root().innerHTML = hubShell(`
       <section class="settings-profile-head" style="padding-block:var(--space-1) var(--space-2);">
@@ -154,18 +172,13 @@ export function renderProfileEdit() {
 
       <p class="settings-group-label">Account email (verified)</p>
       <div class="iso-card stack-sm" style="border-radius:1.25rem;gap:var(--space-3);">
-        <div id="em-msg"></div>
-        <p class="t-caption secondary">Current: <strong>${esc(u.email)}</strong>. Changing email requires a 6-digit code on the new address and sends a security alert to the old one.</p>
+        <div id="em-msg">${emailConfirmBanner}</div>
+        <p class="t-caption secondary">Current: <strong>${esc(u.email)}</strong>. Changing email sends a verification link to the new address and a security alert to the old one.</p>
         <div class="field-group">
           <label class="field-label" for="em-new">New email address</label>
           <input class="iso-field" id="em-new" type="email" placeholder="new@example.com">
         </div>
-        <button id="em-send" type="button" class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act">Send code to new email</button>
-        <div id="em-confirm-wrap" class="stack-sm" hidden>
-          <label class="field-label" for="em-code">6-digit code</label>
-          <input class="iso-field t-kpi text-center num" id="em-code" maxlength="6" inputmode="numeric" placeholder="000000">
-          <button id="em-confirm" type="button" class="iso-btn iso-btn--primary iso-btn--pill iso-btn--block iso-act">Confirm email change</button>
-        </div>
+        <button id="em-send" type="button" class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act">Send verification link</button>
       </div>
   `, { showBack: true, backHref, title: t('edit_profile_title') });
   bindGlobalUiHelpers();
@@ -201,22 +214,7 @@ export function renderProfileEdit() {
   document.getElementById('em-send').onclick = async () => {
     try {
       await api('/api/account/email/request-change', { method: 'POST', body: { newEmail: document.getElementById('em-new').value.trim() } });
-      document.getElementById('em-confirm-wrap').hidden = false;
-      document.getElementById('em-msg').innerHTML = noticeBox('success', 'Code sent to new email! Open Dev Email Outbox.');
-    } catch (err) {
-      document.getElementById('em-msg').innerHTML = noticeBox('danger', err.message);
-    }
-  };
-
-  document.getElementById('em-confirm').onclick = async () => {
-    try {
-      await api('/api/account/email/confirm-change', {
-        method: 'POST',
-        body: { newEmail: document.getElementById('em-new').value.trim(), code: document.getElementById('em-code').value.trim() },
-      });
-      await refreshSession();
-      showToast('Email updated! Old email notified.');
-      renderProfileEdit();
+      document.getElementById('em-msg').innerHTML = noticeBox('success', 'Verification link sent to your new email! Open the link from your inbox (or Dev Email Outbox) to confirm.');
     } catch (err) {
       document.getElementById('em-msg').innerHTML = noticeBox('danger', err.message);
     }

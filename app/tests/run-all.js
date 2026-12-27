@@ -101,8 +101,8 @@ await test('Signup enforces 8+ mixed password and rejects weak passwords', async
   assert.equal(r.data.error.code, 'INVALID_PHONE');
 });
 
-// 3. Signup -> Verify Email (5 wrong tries invalidate, cooldown, success)
-await test('Signup with 8+ mixed password, 60s resend cooldown, 6-digit code verify -> /hub', async () => {
+// 3. Signup -> Verify Email (link-based token, cooldown, single-use replay protection)
+await test('Signup with 8+ mixed password, 60s resend cooldown, link token verify -> /hub', async () => {
   const c = createClient();
   const r = await c.req('/api/auth/signup', {
     method: 'POST',
@@ -128,25 +128,28 @@ await test('Signup with 8+ mixed password, 60s resend cooldown, 6-digit code ver
   // Resend immediately -> 429 cooldown
   const resendEarly = await c.req('/api/auth/verify-email/resend', { method: 'POST' });
   assert.equal(resendEarly.status, 429);
-  assert.equal(resendEarly.data.error.code, 'CODE_COOLDOWN');
+  assert.equal(resendEarly.data.error.code, 'LINK_COOLDOWN');
 
-  // Read code from Dev Outbox
+  // Read verification link from Dev Outbox
   const outbox = await c.req('/api/dev/outbox');
   const mail = outbox.data.emails.find((e) => e.to_email === 'amina@test.local');
-  assert.ok(mail?.preview_code_or_link && /^\d{6}$/.test(mail.preview_code_or_link));
+  assert.ok(mail?.preview_code_or_link && mail.preview_code_or_link.startsWith('/verify-email?'));
+  const verifyUrl = new URL(`http://x${mail.preview_code_or_link}`);
+  const verifyToken = verifyUrl.searchParams.get('token');
+  assert.ok(verifyToken);
 
-  // Wrong code -> mismatch with remaining attempts
-  const wrong = await c.req('/api/auth/verify-email', { method: 'POST', body: { code: '000000' === mail.preview_code_or_link ? '111111' : '000000' } });
+  // Wrong token -> rejected
+  const wrong = await c.req('/api/auth/verify-email', { method: 'POST', body: { email: 'amina@test.local', token: 'invalid-token' } });
   assert.equal(wrong.status, 400);
-  assert.equal(wrong.data.error.remainingAttempts, 4);
+  assert.equal(wrong.data.error.code, 'LINK_INVALID');
 
-  // Correct code -> verified -> /hub
-  const ok = await c.req('/api/auth/verify-email', { method: 'POST', body: { code: mail.preview_code_or_link } });
+  // Correct link token -> verified -> /hub
+  const ok = await c.req('/api/auth/verify-email', { method: 'POST', body: { email: 'amina@test.local', token: verifyToken } });
   assert.equal(ok.status, 200);
   assert.equal(ok.data.nextRoute, '/hub');
 
-  // Replay single-use code -> rejected
-  const replay = await c.req('/api/auth/verify-email', { method: 'POST', body: { code: mail.preview_code_or_link } });
+  // Replay single-use link token -> rejected
+  const replay = await c.req('/api/auth/verify-email', { method: 'POST', body: { email: 'amina@test.local', token: verifyToken } });
   assert.equal(replay.status, 400);
 });
 
@@ -298,12 +301,15 @@ await test('Forgot password checks existence, conditional passkey/TOTP & 2-step 
 
   const outbox = await c.req('/api/dev/outbox');
   const mail = outbox.data.emails.find((e) => e.to_email === 'rakib@isotope.local');
-  assert.ok(mail?.preview_code_or_link && /^\d{6}$/.test(mail.preview_code_or_link));
+  assert.ok(mail?.preview_code_or_link && mail.preview_code_or_link.startsWith('/reset-password?'));
+  const resetUrl = new URL(`http://x${mail.preview_code_or_link}`);
+  const resetLinkToken = resetUrl.searchParams.get('token');
+  assert.ok(resetLinkToken);
 
-  // Step 1: verify reset code -> receive short-lived resetToken
+  // Step 1: verify reset link token -> receive short-lived resetToken
   const v = await c.req('/api/auth/reset-password/verify-code', {
     method: 'POST',
-    body: { email: 'rakib@isotope.local', code: mail.preview_code_or_link },
+    body: { email: 'rakib@isotope.local', token: resetLinkToken },
   });
   assert.equal(v.status, 200);
   assert.ok(v.data.resetToken);

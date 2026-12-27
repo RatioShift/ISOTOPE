@@ -1,33 +1,42 @@
-/* Unified verification code engine — DRY single implementation for:
- * email verification, password reset, email change, guardian consent, step-up verification.
- * Rules: 6 digits, 3 min expiry, single use, 5 wrong attempts invalidate,
- * 60s resend cooldown, max 5 codes/hour, new code invalidates previous active code.
+/* Unified Link-Token Engine (replaces all 6-digit email OTPs):
+ * Used for: email verification links, password reset links, email change links, guardian consent links, step-up tokens.
+ * Security rules: crypto-random token, HMAC-SHA256 stored hash, single-use, 60s resend cooldown,
+ * max 5 links/hour, new link invalidates prior active links.
  */
 import { getDb } from '../db/index.js';
 import { SECURITY } from '../config.js';
-import { randomId, randomNumericCode, hashCode, safeEqualHex } from '../utils/crypto.js';
+import { randomId, hashCode, safeEqualHex } from '../utils/crypto.js';
 import { nowIso, addMsIso, normalizeEmail } from '../utils/time-and-validation.js';
 import { HttpError } from '../utils/http.js';
 import { queueEmail } from './security.service.js';
 
-export function issueCode({ userId = null, targetEmail, purpose, emailSubject, emailIntro, expiryMs = SECURITY.CODE_EXPIRY_MS, isLinkToken = false, skipCooldown = false }) {
+const LINK_EXPIRY_MS = 15 * 60 * 1000; // 15 minutes for email action links
+
+export function issueLinkToken({
+  userId = null,
+  targetEmail,
+  purpose,
+  linkPath = null,
+  emailSubject,
+  emailIntro,
+  expiryMs = LINK_EXPIRY_MS,
+  skipCooldown = false,
+}) {
   const db = getDb();
   const email = normalizeEmail(targetEmail);
   const now = Date.now();
   const oneHourAgo = addMsIso(-60 * 60 * 1000, now);
 
   if (!skipCooldown) {
-    // Max 5 codes per hour
     const recentCount = db.prepare(`
       SELECT COUNT(*) AS c FROM verification_codes
       WHERE target_email = ? AND purpose = ? AND created_at >= ?
     `).get(email, purpose, oneHourAgo).c;
 
     if (recentCount >= SECURITY.CODE_MAX_PER_HOUR) {
-      throw new HttpError(429, 'CODE_HOURLY_LIMIT', 'You have already sent 5 codes this hour. Please try again after 1 hour.');
+      throw new HttpError(429, 'LINK_HOURLY_LIMIT', 'You have already sent 5 links this hour. Please try again after 1 hour.');
     }
 
-    // 60s resend cooldown
     const latest = db.prepare(`
       SELECT created_at FROM verification_codes
       WHERE target_email = ? AND purpose = ?
@@ -38,21 +47,20 @@ export function issueCode({ userId = null, targetEmail, purpose, emailSubject, e
       const elapsed = now - new Date(latest.created_at).getTime();
       if (elapsed < SECURITY.CODE_RESEND_COOLDOWN_MS) {
         const waitSec = Math.ceil((SECURITY.CODE_RESEND_COOLDOWN_MS - elapsed) / 1000);
-        throw new HttpError(429, 'CODE_COOLDOWN', `Please wait ${waitSec} seconds before requesting another code.`, { retryAfterSec: waitSec });
+        throw new HttpError(429, 'LINK_COOLDOWN', `Please wait ${waitSec} seconds before requesting another link.`, { retryAfterSec: waitSec });
       }
     }
   }
 
-  // Invalidate all prior active codes for the same target + purpose
   db.prepare(`
     UPDATE verification_codes
     SET invalidated_at = ?
     WHERE target_email = ? AND purpose = ? AND used_at IS NULL AND invalidated_at IS NULL
   `).run(nowIso(), email, purpose);
 
-  const rawSecret = isLinkToken ? randomId(24) : randomNumericCode(SECURITY.CODE_LENGTH);
+  const rawToken = randomId(24);
   const salt = randomId(16);
-  const digest = hashCode(rawSecret, salt);
+  const digest = hashCode(rawToken, salt);
   const expiresAt = addMsIso(expiryMs, now);
 
   db.prepare(`
@@ -60,18 +68,28 @@ export function issueCode({ userId = null, targetEmail, purpose, emailSubject, e
     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
   `).run(randomId(12), userId, email, purpose, salt, digest, expiresAt, nowIso());
 
-  const preview = isLinkToken ? `/guardian-consent?token=${rawSecret}&email=${encodeURIComponent(email)}` : rawSecret;
-  queueEmail({
-    toEmail: email,
-    subject: emailSubject,
-    preview,
-    bodyText: `${emailIntro}\n\n${isLinkToken ? `Consent link: ${preview}` : `Code: ${rawSecret}`}\n\nValid for ${isLinkToken ? '24 hours' : '3 minutes'}. If you did not request this, ignore this email. Check your spam folder if it arrives late.`,
-  });
+  const fullLink = linkPath
+    ? `${linkPath}${linkPath.includes('?') ? '&' : '?'}token=${rawToken}&email=${encodeURIComponent(email)}`
+    : null;
 
-  return { expiresAt, resendAfterSec: Math.ceil(SECURITY.CODE_RESEND_COOLDOWN_MS / 1000), devToken: isLinkToken ? rawSecret : undefined };
+  if (emailSubject && fullLink) {
+    queueEmail({
+      toEmail: email,
+      subject: emailSubject,
+      preview: fullLink,
+      bodyText: `${emailIntro}\n\nOpen this link to continue:\n${fullLink}\n\nValid for ${Math.round(expiryMs / 60000)} minutes. If you did not request this, ignore this email.`,
+    });
+  }
+
+  return {
+    expiresAt,
+    resendAfterSec: Math.ceil(SECURITY.CODE_RESEND_COOLDOWN_MS / 1000),
+    devToken: rawToken,
+    devLink: fullLink,
+  };
 }
 
-export function verifyCode({ targetEmail, purpose, submittedCode }) {
+export function verifyLinkToken({ targetEmail, purpose, token }) {
   const db = getDb();
   const email = normalizeEmail(targetEmail);
   const now = nowIso();
@@ -83,49 +101,19 @@ export function verifyCode({ targetEmail, purpose, submittedCode }) {
   `).get(email, purpose);
 
   if (!row) {
-    throw new HttpError(400, 'CODE_INVALID', 'Invalid or expired code. Request a new one.');
+    throw new HttpError(400, 'LINK_INVALID', 'This verification link is invalid or already used. Request a new one.');
   }
 
   if (row.expires_at < now) {
     db.prepare('UPDATE verification_codes SET invalidated_at = ? WHERE id = ?').run(now, row.id);
-    throw new HttpError(400, 'CODE_EXPIRED', 'This code has expired (3 min limit). Request a new code.');
+    throw new HttpError(400, 'LINK_EXPIRED', 'This link has expired. Request a new link.');
   }
 
-  const expected = hashCode(String(submittedCode || '').trim(), row.code_salt);
+  const expected = hashCode(String(token || '').trim(), row.code_salt);
   if (!safeEqualHex(expected, row.code_hash)) {
-    const nextAttempts = row.attempts + 1;
-    if (nextAttempts >= SECURITY.CODE_MAX_ATTEMPTS) {
-      db.prepare('UPDATE verification_codes SET attempts = ?, invalidated_at = ? WHERE id = ?').run(nextAttempts, now, row.id);
-      throw new HttpError(400, 'CODE_LOCKED', 'Too many wrong attempts (5). This code is invalidated — request a new one.');
-    }
-    db.prepare('UPDATE verification_codes SET attempts = ? WHERE id = ?').run(nextAttempts, row.id);
-    const remaining = SECURITY.CODE_MAX_ATTEMPTS - nextAttempts;
-    throw new HttpError(400, 'CODE_MISMATCH', `Incorrect code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`, { remainingAttempts: remaining });
+    throw new HttpError(400, 'LINK_INVALID', 'This verification link is invalid. Request a new one.');
   }
 
-  // Mark single-use consumed
   db.prepare('UPDATE verification_codes SET used_at = ? WHERE id = ?').run(now, row.id);
   return row;
-}
-
-export function getActiveCodeStatus(targetEmail, purpose) {
-  const db = getDb();
-  const email = normalizeEmail(targetEmail);
-  const row = db.prepare(`
-    SELECT created_at, expires_at, attempts, used_at, invalidated_at
-    FROM verification_codes
-    WHERE target_email = ? AND purpose = ?
-    ORDER BY created_at DESC LIMIT 1
-  `).get(email, purpose);
-
-  if (!row) return { hasActive: false, resendInSec: 0, expiresAt: null, attemptsLeft: SECURITY.CODE_MAX_ATTEMPTS };
-  const now = Date.now();
-  const resendInSec = Math.max(0, Math.ceil((SECURITY.CODE_RESEND_COOLDOWN_MS - (now - new Date(row.created_at).getTime())) / 1000));
-  const isActive = !row.used_at && !row.invalidated_at && new Date(row.expires_at).getTime() > now;
-  return {
-    hasActive: isActive,
-    expiresAt: isActive ? row.expires_at : null,
-    resendInSec,
-    attemptsLeft: isActive ? Math.max(0, SECURITY.CODE_MAX_ATTEMPTS - row.attempts) : SECURITY.CODE_MAX_ATTEMPTS,
-  };
 }
