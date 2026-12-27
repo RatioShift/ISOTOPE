@@ -45,9 +45,12 @@ function createResendCooldown(btn) {
 const TERMS_FOOTER = `By continuing, you agree to Isotope's <a href="/terms" data-link>Terms</a> and <a href="/privacy" data-link>Privacy Policy</a>.`;
 
 /* === /login === */
-export function renderLogin() {
+export function renderLogin({ query = {} } = {}) {
   state.signupDraft = null;
   state._keepSignupDraft = false;
+  const resetBanner = query.reset === 'success'
+    ? noticeBox('success', 'Password updated! Sign in with your new password.')
+    : '';
   root().innerHTML = isotopeHeroAuthLayout({
     title: t('welcome_back'),
     subtitle: t('login_sub'),
@@ -58,7 +61,7 @@ export function renderLogin() {
         </button>
       </div>
       <div class="auth-or">${t('or')}</div>
-      <div id="login-err"></div>
+      <div id="login-err">${resetBanner}</div>
       <form id="login-form" class="stack-sm" novalidate style="gap:var(--space-3);">
         <div class="field-group">
           <label for="login-id" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);">${t('email_or_phone')}</label>

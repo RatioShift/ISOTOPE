@@ -24,11 +24,8 @@ export const SECURITY = {
   SESSION_ABS_MS: 30 * 24 * 60 * 60 * 1000,    // 30 days
   PASSWORD_MIN_LEN: 8,                         // Standard 8+ chars with mixed types
   PASSWORD_MAX_LEN: 128,
-  CODE_LENGTH: 6,
-  CODE_EXPIRY_MS: 3 * 60 * 1000,               // 3 minutes
-  CODE_RESEND_COOLDOWN_MS: 60 * 1000,          // 60 seconds
-  CODE_MAX_PER_HOUR: 5,
-  CODE_MAX_ATTEMPTS: 5,
+  CODE_RESEND_COOLDOWN_MS: 60 * 1000,          // 60 seconds link resend cooldown
+  CODE_MAX_PER_HOUR: 5,                        // max 5 verification/reset links per hour
   GUARDIAN_LINK_EXPIRY_MS: 24 * 60 * 60 * 1000,// 24 hours
   UNVERIFIED_PURGE_MS: 24 * 60 * 60 * 1000,    // 24 hours
   PENDING_EXPIRE_MS: 7 * 24 * 60 * 60 * 1000,  // 7 days

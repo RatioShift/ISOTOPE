@@ -75,8 +75,11 @@ export function normalizeBdPhone(raw) {
 
 export function validateClientFields({ fullName, email, phone, dateOfBirth } = {}) {
   if (fullName !== undefined) {
-    const n = String(fullName || '').trim();
+    const n = String(fullName || '').replace(/\s+/g, ' ').trim();
     if (n.length < 2 || n.length > 80) return 'Enter your full name (2–80 characters).';
+    if (!/^[\p{L}\p{M}][\p{L}\p{M}\s.'’-]*$/u.test(n)) {
+      return 'Use letters only for your name (no numbers or special symbols).';
+    }
   }
   if (email !== undefined) {
     const e = String(email || '').trim();
@@ -87,8 +90,17 @@ export function validateClientFields({ fullName, email, phone, dateOfBirth } = {
     if (!/^01[3-9]\d{8}$/.test(p)) return 'Enter a valid Bangladesh mobile number (013–019, 11 digits).';
   }
   if (dateOfBirth !== undefined) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateOfBirth || ''))) {
+    const dob = String(dateOfBirth || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
       return 'Enter a valid date of birth (DD / MM / YYYY).';
+    }
+    const d = new Date(`${dob}T00:00:00Z`);
+    if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== dob) {
+      return 'Enter a real calendar date of birth.';
+    }
+    const age = (Date.now() - d.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
+    if (age < 5 || age > 120) {
+      return 'Please check your date of birth.';
     }
   }
   return null;
