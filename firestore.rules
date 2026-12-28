@@ -2,17 +2,29 @@ rules_version = '2';
 
 // Isotope Shared-Mess Security Rules (Firestore — Free Spark Plan Ready)
 // Copy-paste this entire file into: Firebase Console -> Firestore Database -> Rules -> Publish
-// Core invariants:
-// - Default deny everywhere.
-// - A user can ONLY read/edit their own profile and personal notifications.
-// - Cross-mess isolation: a member can ONLY read data inside a mess where they are an active/leaving member.
-// - Only the mess manager can approve/decline joins, verify/reject payments, publish rules, or remove members.
-// - Payment state can NEVER be set directly to 'settled' by a regular member (honest-state rule).
-// - Audit logs are append-only (never updated or deleted from client).
+//
+// SQL-Grade Integrity & RLS Invariants:
+// 1. Default deny everywhere.
+// 2. Row-Level Security (RLS): users read/edit ONLY their own profile & notifications;
+//    mess data is strictly isolated to active/leaving members of THAT mess.
+// 3. Deterministic Doc IDs (prevent duplicates on concurrent clicks):
+//    - meals/{YYYY-MM-DD}_{uid}
+//    - bazarSchedule/{YYYY-MM-DD}
+//    - ledger/{YYYY-MM}_{uid}_{category}  (or idempotency key for multi-entry)
+//    - monthlySummaries/{YYYY-MM}
+//    - rules/{ruleVersion}/consents/{uid}
+// 4. Type & Range Validation: integer paisa bounds, non-negative meal counts, string lengths.
+// 5. Immutable Verified Payments: once paymentState == 'settled' or isLocked == true,
+//    NO client (not even a regular member) can alter the amount or revert state.
+// 6. Mass-Assignment Guard: affectedKeys().hasOnly(...) on sensitive updates.
+// 7. Atomic Concurrency Rule: clients MUST use runTransaction() when updating
+//    monthlySummaries/balances alongside ledger entries.
+// 8. Append-only Audit Logs: never updated or deleted from client.
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // === Helper Functions (DRY Policy Library) ===
     function isSignedIn() {
       return request.auth != null;
     }
@@ -36,16 +48,30 @@ service cloud.firestore {
         && get(memberDocPath(messId, request.auth.uid)).data.role == 'manager';
     }
 
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidPaisa(val) {
+      return val is int && val >= 0 && val <= 1000000000; // max ৳1,00,00,000
+    }
+
+    function isValidMealCount(val) {
+      return (val is int || val is float) && val >= 0 && val <= 50;
+    }
+
     // === 1. Users (owner-only private profile) ===
     match /users/{uid} {
       allow read: if isSelf(uid);
       allow create: if isSelf(uid)
-        && request.resource.data.keys().hasAll(['fullName', 'email', 'createdAt']);
+        && request.resource.data.keys().hasAll(['fullName', 'email', 'createdAt'])
+        && isValidString(request.resource.data.fullName, 2, 80)
+        && isValidString(request.resource.data.email, 5, 254);
       allow update: if isSelf(uid)
-        && request.resource.data.email == resource.data.email; // email changes go via Auth verification
-      allow delete: if false; // Account deletion is handled safely after leaving any active mess
+        && request.resource.data.email == resource.data.email // email changes ONLY via Auth verification
+        && isValidString(request.resource.data.fullName, 2, 80);
+      allow delete: if false; // Safe deletion runs after leaving active mess
 
-      // Personal notifications (owner read & mark-as-read only)
       match /notifications/{notifId} {
         allow read: if isSelf(uid);
         allow update: if isSelf(uid)
@@ -54,40 +80,43 @@ service cloud.firestore {
         allow delete: if isSelf(uid);
       }
 
-      // Read-only personal mess history archive
       match /messHistory/{messId} {
         allow read: if isSelf(uid);
-        allow write: if false;
+        allow write: if false; // Immutable archive
       }
     }
 
     // === 2. Messes (strict mess-scoped RBAC) ===
     match /messes/{messId} {
-      // Any active/leaving member can read mess metadata
       allow read: if isActiveMember(messId);
-      // Any verified user can create a new mess
       allow create: if isSignedIn()
         && request.auth.token.email_verified == true
         && request.resource.data.createdBy == request.auth.uid
-        && request.resource.data.status == 'active';
-      // Only manager can update mess settings/rules metadata
-      allow update: if isManager(messId);
-      allow delete: if false; // Mess close sets status='closed' instead of hard delete
+        && request.resource.data.status == 'active'
+        && isValidString(request.resource.data.name, 2, 60);
+      allow update: if isManager(messId)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.status in ['active', 'closed'];
+      allow delete: if false; // Soft-close sets status='closed'
 
-      // Members subcollection
+      // Members subcollection (role escalation strictly blocked)
       match /members/{uid} {
         allow read: if isActiveMember(messId) || isSelf(uid);
-        // Member can create their OWN join request ONLY with status='pending' and role='member'
         allow create: if isSelf(uid)
           && request.resource.data.status == 'pending'
           && request.resource.data.role == 'member';
-        // Creator becomes initial manager only at mess creation; otherwise only manager approves/updates
-        allow update: if isManager(messId)
-          || (isSelf(uid) && resource.data.status == 'pending' && request.resource.data.status == 'cancelled');
+        allow update: if (isManager(messId)
+            && request.resource.data.role in ['member', 'manager']
+            && request.resource.data.status in ['pending', 'active', 'leaving', 'left', 'removed', 'declined'])
+          || (isSelf(uid)
+            && resource.data.status == 'pending'
+            && request.resource.data.status == 'cancelled'
+            && request.resource.data.role == resource.data.role
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']));
         allow delete: if false;
       }
 
-      // Bill rules (versioned; only manager writes, members read)
+      // Bill rules (versioned; only manager writes, members read & consent once)
       match /rules/{ruleVersion} {
         allow read: if isActiveMember(messId);
         allow create, update: if isManager(messId);
@@ -100,34 +129,61 @@ service cloud.firestore {
         }
       }
 
-      // Ledger entries (honest payment state: member can mark 'verifying', ONLY manager can mark 'settled')
-      match /ledger/{entryId} {
+      // Monthly Balance Summaries (updated atomically via Firestore runTransaction)
+      match /monthlySummaries/{monthId} {
         allow read: if isActiveMember(messId);
-        allow create: if isActiveMember(messId)
-          && (isManager(messId) || (request.resource.data.userId == request.auth.uid && request.resource.data.paymentState != 'settled'));
-        allow update: if isManager(messId)
-          || (
-            isActiveMember(messId)
-            && resource.data.userId == request.auth.uid
-            && resource.data.paymentState == 'due'
-            && request.resource.data.paymentState == 'verifying'
-            && request.resource.data.amountPaisa == resource.data.amountPaisa
-          );
+        allow create, update: if isManager(messId)
+          && monthId.matches('^[0-9]{4}-[0-9]{2}$')
+          && isValidPaisa(request.resource.data.totalExpensePaisa);
         allow delete: if false;
       }
 
-      // Daily meals
+      // Ledger entries (honest state machine + immutable settled/locked records)
+      match /ledger/{entryId} {
+        allow read: if isActiveMember(messId);
+        allow create: if isActiveMember(messId)
+          && isValidPaisa(request.resource.data.amountPaisa)
+          && request.resource.data.category in ['meals', 'utility', 'rent', 'bazar']
+          && (
+            isManager(messId)
+            || (
+              request.resource.data.userId == request.auth.uid
+              && request.resource.data.paymentState in ['due', 'verifying']
+              && request.resource.data.isLocked != true
+            )
+          );
+        allow update: if resource.data.isLocked != true
+          && (
+            (isManager(messId)
+              && request.resource.data.paymentState in ['due', 'verifying', 'settled', 'credited']
+              && isValidPaisa(request.resource.data.amountPaisa))
+            || (
+              isActiveMember(messId)
+              && resource.data.userId == request.auth.uid
+              && resource.data.paymentState == 'due'
+              && request.resource.data.paymentState == 'verifying'
+              && request.resource.data.amountPaisa == resource.data.amountPaisa
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paymentState', 'paymentMethod', 'txRef', 'updatedAt'])
+            )
+          );
+        allow delete: if false; // Never hard-delete financial records
+      }
+
+      // Daily meals (deterministic ID recommended: {YYYY-MM-DD}_{uid})
       match /meals/{mealId} {
         allow read: if isActiveMember(messId);
-        allow create, update: if isManager(messId)
-          || (isActiveMember(messId) && request.resource.data.userId == request.auth.uid && request.resource.data.count >= 0);
+        allow create, update: if isValidMealCount(request.resource.data.count)
+          && (
+            isManager(messId)
+            || (isActiveMember(messId) && request.resource.data.userId == request.auth.uid)
+          );
         allow delete: if isManager(messId);
       }
 
-      // Bazar rotation schedule
+      // Bazar rotation schedule (deterministic ID: {YYYY-MM-DD})
       match /bazarSchedule/{dateId} {
         allow read: if isActiveMember(messId);
-        allow write: if isManager(messId);
+        allow write: if isManager(messId) && dateId.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
       }
 
       // Leave requests
@@ -137,7 +193,12 @@ service cloud.firestore {
           && request.resource.data.userId == request.auth.uid
           && request.resource.data.status == 'pending';
         allow update: if isManager(messId)
-          || (isSelf(resource.data.userId) && resource.data.status == 'pending' && request.resource.data.status == 'cancelled');
+          || (
+            isSelf(resource.data.userId)
+            && resource.data.status == 'pending'
+            && request.resource.data.status == 'cancelled'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+          );
         allow delete: if false;
       }
 

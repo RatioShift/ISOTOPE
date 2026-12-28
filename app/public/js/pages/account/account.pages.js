@@ -20,7 +20,6 @@ export async function renderProfileOverview() {
   }
   const u = state.user;
   const m = state.membership;
-  const initial = (u.fullName || u.email || 'U').trim()[0].toUpperCase();
   const backHref = m ? '/app/home' : '/hub';
   const row = (label, val) => val
     ? `<div class="iso-row iso-row--kv"><span class="t-caption muted">${esc(label)}</span><strong class="t-body">${esc(val)}</strong></div>`
@@ -68,30 +67,12 @@ export async function renderProfileOverview() {
   bindGlobalUiHelpers();
 }
 
-/* === /onboarding/profile === */
-export async function renderProfileEdit({ query = {} } = {}) {
+/* === /onboarding/profile (Personal Identity ONLY — email/password live in Account Security) === */
+export async function renderProfileEdit() {
   if (!state.user) return navigate('/login', { replace: true });
   const u = state.user;
   const bloodGroups = ['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
   const backHref = '/account/profile';
-
-  // Handle direct email-change confirmation link click: /onboarding/profile?token=...&email=...
-  let emailConfirmBanner = '';
-  if (query.token && query.email) {
-    try {
-      await api('/api/account/email/confirm-change', {
-        method: 'POST',
-        body: { newEmail: query.email, token: query.token },
-      });
-      await refreshSession();
-      syncUserToFirestore(state.user);
-      showToast('Email updated! Old email notified.');
-      navigate('/onboarding/profile', { replace: true });
-      return;
-    } catch (err) {
-      emailConfirmBanner = noticeBox('danger', err.message);
-    }
-  }
 
   root().innerHTML = hubShell(`
       <section class="settings-profile-head" style="padding-block:var(--space-1) var(--space-2);">
@@ -109,7 +90,7 @@ export async function renderProfileEdit({ query = {} } = {}) {
         <div class="iso-card stack-sm" style="border-radius:1.25rem;gap:var(--space-3);">
           <div class="field-group">
             <label class="field-label" for="pr-name">Full name</label>
-            <input class="iso-field" id="pr-name" value="${esc(u.fullName)}" required>
+            <input class="iso-field" id="pr-name" value="${esc(u.fullName)}" minlength="2" maxlength="80" required>
           </div>
           <div class="grid-two" style="gap:var(--space-2);">
             <div class="field-group">
@@ -123,13 +104,14 @@ export async function renderProfileEdit({ query = {} } = {}) {
               <input class="iso-field" id="pr-dob" type="date" value="${esc(u.dateOfBirth || '')}" disabled title="Locked for age & PDPA compliance">
             </div>
           </div>
+          <span class="field-help">Date of birth is locked for age &amp; PDPA compliance.</span>
           <div class="field-group">
             <label class="field-label" for="pr-occ">Occupation / University</label>
-            <input class="iso-field" id="pr-occ" value="${esc(u.occupation || '')}" placeholder="e.g. Student, BUET / Software Engineer">
+            <input class="iso-field" id="pr-occ" maxlength="80" value="${esc(u.occupation || '')}" placeholder="e.g. Student, BUET / Software Engineer">
           </div>
           <div class="field-group">
             <label class="field-label" for="pr-bio">Short bio (optional)</label>
-            <input class="iso-field" id="pr-bio" value="${esc(u.bio || '')}" placeholder="e.g. Quiet roommate, prefers early dinner">
+            <input class="iso-field" id="pr-bio" maxlength="240" value="${esc(u.bio || '')}" placeholder="e.g. Quiet roommate, prefers early dinner">
           </div>
         </div>
 
@@ -149,16 +131,16 @@ export async function renderProfileEdit({ query = {} } = {}) {
         <div class="iso-card stack-sm" style="border-radius:1.25rem;gap:var(--space-3);">
           <div class="field-group">
             <label class="field-label" for="pr-addr">Present address</label>
-            <input class="iso-field" id="pr-addr" value="${esc(u.address || '')}" placeholder="House, road, area (e.g. Mirpur 10, Dhaka)">
+            <input class="iso-field" id="pr-addr" maxlength="200" value="${esc(u.address || '')}" placeholder="House, road, area (e.g. Mirpur 10, Dhaka)">
           </div>
           <div class="field-group">
             <label class="field-label" for="pr-paddr">Permanent address (home district)</label>
-            <input class="iso-field" id="pr-paddr" value="${esc(u.permanentAddress || '')}" placeholder="Village/town, district">
+            <input class="iso-field" id="pr-paddr" maxlength="200" value="${esc(u.permanentAddress || '')}" placeholder="Village/town, district">
           </div>
           <div class="grid-two" style="gap:var(--space-2);">
             <div class="field-group">
               <label class="field-label" for="pr-em-name">Emergency contact</label>
-              <input class="iso-field" id="pr-em-name" value="${esc(u.emergencyContactName || '')}" placeholder="Name (e.g. Father)">
+              <input class="iso-field" id="pr-em-name" maxlength="80" value="${esc(u.emergencyContactName || '')}" placeholder="Name (e.g. Father)">
             </div>
             <div class="field-group">
               <label class="field-label" for="pr-em-phone">Emergency phone</label>
@@ -170,15 +152,12 @@ export async function renderProfileEdit({ query = {} } = {}) {
         <button type="submit" class="iso-btn iso-btn--primary iso-btn--pill iso-btn--block iso-act" style="min-height:3.125rem;">${t('save_profile')}</button>
       </form>
 
-      <p class="settings-group-label">Account email (verified)</p>
-      <div class="iso-card stack-sm" style="border-radius:1.25rem;gap:var(--space-3);">
-        <div id="em-msg">${emailConfirmBanner}</div>
-        <p class="t-caption secondary">Current: <strong>${esc(u.email)}</strong>. Changing email sends a verification link to the new address and a security alert to the old one.</p>
-        <div class="field-group">
-          <label class="field-label" for="em-new">New email address</label>
-          <input class="iso-field" id="em-new" type="email" placeholder="new@example.com">
-        </div>
-        <button id="em-send" type="button" class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act">Send verification link</button>
+      <div class="list-group" style="margin-top:var(--space-1);">
+        <a class="iso-row iso-act" href="/account/security" data-link>
+          ${icon('shield', 'icon-sm')}
+          <span>${t('security_manage_note')}</span>
+          ${icon('chevron-right', 'icon-sm')}
+        </a>
       </div>
   `, { showBack: true, backHref, title: t('edit_profile_title') });
   bindGlobalUiHelpers();
@@ -208,15 +187,6 @@ export async function renderProfileEdit({ query = {} } = {}) {
     } catch (err) {
       document.getElementById('pr-msg').innerHTML = noticeBox('danger', err.message);
       window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
-
-  document.getElementById('em-send').onclick = async () => {
-    try {
-      await api('/api/account/email/request-change', { method: 'POST', body: { newEmail: document.getElementById('em-new').value.trim() } });
-      document.getElementById('em-msg').innerHTML = noticeBox('success', 'Verification link sent to your new email! Open the link from your inbox (or Dev Email Outbox) to confirm.');
-    } catch (err) {
-      document.getElementById('em-msg').innerHTML = noticeBox('danger', err.message);
     }
   };
 }
@@ -280,15 +250,44 @@ export async function renderMessHistoryDetail({ params }) {
   });
 }
 
-/* === /account/security === */
-export async function renderAccountSecurity() {
+/* === /account/security (Email, Password, Passkey, 2FA, Sessions & Data — separated from Profile) === */
+export async function renderAccountSecurity({ query = {} } = {}) {
+  // Handle direct email-change confirmation link click: /account/security?token=...&email=...
+  let emailConfirmBanner = '';
+  if (query.token && query.email) {
+    try {
+      await api('/api/account/email/confirm-change', {
+        method: 'POST',
+        body: { newEmail: query.email, token: query.token },
+      });
+      await refreshSession();
+      syncUserToFirestore(state.user);
+      showToast('Email updated! Old email notified.');
+      navigate('/account/security', { replace: true });
+      return;
+    } catch (err) {
+      emailConfirmBanner = noticeBox('danger', err.message);
+    }
+  }
+
   const data = await api('/api/account/security');
   const u = data.user;
   root().innerHTML = authLayout({
     title: 'Account security',
-    subtitle: 'Manage sign-in methods, active devices, data export, and account deletion.',
-    backHref: state.membership ? '/app/more' : '/hub',
+    subtitle: 'Manage verified email, sign-in methods, active devices, data export, and account deletion.',
+    backHref: '/account/settings',
     body: `
+      <div class="iso-card stack-sm">
+        <div id="em-msg">${emailConfirmBanner}</div>
+        <h2 class="t-title-md">Account email (verified)</h2>
+        <p class="t-caption secondary">Current: <strong>${esc(u.email)}</strong>. Changing email sends a verification link to the new address and a security alert to the old one.</p>
+        <div class="field-group">
+          <label class="field-label" for="em-new">New email address</label>
+          <input class="iso-field" id="em-new" type="email" placeholder="new@example.com">
+        </div>
+        <button id="em-send" type="button" class="iso-btn iso-btn--secondary iso-btn--block iso-act">Send verification link</button>
+      </div>
+
       <div class="iso-card stack">
         <div id="sec-msg"></div>
         <h2 class="t-title-md">Password & Passkey</h2>
@@ -343,6 +342,15 @@ export async function renderAccountSecurity() {
   });
   bindGlobalUiHelpers();
   const msg = document.getElementById('sec-msg');
+
+  document.getElementById('em-send').onclick = async () => {
+    try {
+      await api('/api/account/email/request-change', { method: 'POST', body: { newEmail: document.getElementById('em-new').value.trim() } });
+      document.getElementById('em-msg').innerHTML = noticeBox('success', 'Verification link sent to your new email! Open the link from your inbox (or Dev Email Outbox) to confirm.');
+    } catch (err) {
+      document.getElementById('em-msg').innerHTML = noticeBox('danger', err.message);
+    }
+  };
 
   document.getElementById('sec-pk').onclick = async () => {
     try {

@@ -46,8 +46,8 @@ function hubHeaderRow(u, subtitle) {
       </div>
       ${avatarHtml(u, { className: 'hub-avatar-lg' })}
     </section>
-    <a href="/onboarding/profile" data-link class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act" style="min-height:2.75rem;">
-      ${icon('user', 'icon-xs')}<span>${t('edit_profile_email')}</span>
+    <a href="/account/profile" data-link class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act" style="min-height:2.75rem;">
+      ${icon('user', 'icon-xs')}<span>${t('my_profile')}</span>
     </a>
   `;
 }
@@ -59,7 +59,6 @@ export async function renderAccountSettings() {
     if (!me.authenticated) return navigate('/login', { replace: true });
   }
   const u = state.user;
-  const initial = (u.fullName || u.email || 'U').trim()[0].toUpperCase();
   const isDark = getTheme() === 'dark';
   const hasMess = Boolean(state.membership);
   const isMgr = state.membership?.role === 'manager';
@@ -84,7 +83,7 @@ export async function renderAccountSettings() {
     <section class="settings-profile-head">
       <div class="settings-avatar-wrap">
         ${avatarHtml(u, { className: 'hub-avatar-lg', style: 'width:5rem;height:5rem;font-size:1.9rem;' })}
-        <a href="/onboarding/profile" data-link class="settings-avatar-edit" aria-label="Edit profile">${icon('user', 'icon-xs')}</a>
+        <a href="/account/profile" data-link class="settings-avatar-edit" aria-label="${t('my_profile')}" title="${t('my_profile')}">${icon('user', 'icon-xs')}</a>
       </div>
       <div style="min-width:0;max-width:100%;">
         <strong class="t-title-lg" style="display:block;">${esc(u.fullName)}</strong>
@@ -95,7 +94,7 @@ export async function renderAccountSettings() {
     <p class="settings-group-label">${t('account')}</p>
     <div class="list-group">
       <a class="iso-row iso-act" href="/onboarding/profile" data-link>
-        ${icon('user', 'icon-sm')}<span>${t('edit_profile_email')}</span>${icon('chevron-right', 'icon-sm')}
+        ${icon('user', 'icon-sm')}<span>${t('edit_profile')}</span>${icon('chevron-right', 'icon-sm')}
       </a>
       <a class="iso-row iso-act" href="/account/mess-history" data-link>
         ${icon('history', 'icon-sm')}<span>${t('mess_history_title')}</span>${icon('chevron-right', 'icon-sm')}

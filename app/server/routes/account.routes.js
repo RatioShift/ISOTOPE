@@ -67,7 +67,7 @@ export function registerAccountRoutes(router) {
       userId: user.id,
       targetEmail: newEmail,
       purpose: 'change_email',
-      linkPath: '/onboarding/profile',
+      linkPath: '/account/security',
       emailSubject: 'Confirm your new Isotope email',
       emailIntro: `Open the link below to move your Isotope account to ${newEmail}.`,
     });

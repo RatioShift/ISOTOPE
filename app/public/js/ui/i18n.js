@@ -115,6 +115,7 @@ const DICT = {
     settings_short: 'Settings',
     edit_profile: 'Edit profile',
     edit_mess_profile: 'Edit mess profile',
+    security_manage_note: 'Email & password live in Account security',
   },
   bn: {
     welcome_back: 'স্বাগতম',
@@ -229,6 +230,7 @@ const DICT = {
     settings_short: 'সেটিংস',
     edit_profile: 'প্রোফাইল এডিট',
     edit_mess_profile: 'মেস প্রোফাইল এডিট',
+    security_manage_note: 'ইমেইল ও পাসওয়ার্ড বদলাতে Account security-তে যান',
   },
 };
 
