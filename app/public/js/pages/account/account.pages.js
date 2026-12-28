@@ -59,7 +59,7 @@ export async function renderProfileOverview({ query = {} } = {}) {
       <p class="settings-group-label">Current Mess</p>
       ${m ? `
         <section class="hub-mess-hero" style="border-radius:1.375rem;padding:var(--space-4);">
-          <div class="row-between" style="align-items:flex-start;">
+          <div class="row-between" style="align-items:center;gap:var(--space-3);">
             <div style="display:grid;gap:4px;">
               <span class="hub-mess-hero__badge">${esc(m.role === 'manager' ? 'Manager' : 'Member')}</span>
               <strong class="t-title-lg" style="color:#FFFFFF;margin-top:2px;">${esc(m.messName)}</strong>

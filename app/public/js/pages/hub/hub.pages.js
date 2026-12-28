@@ -119,7 +119,7 @@ export async function renderAccountSettings() {
         <span>${t('language')}</span>
         <span class="row-wrap" style="gap:6px;"><span class="t-caption muted">${getLang() === 'bn' ? 'বাংলা' : 'English'}</span>${icon('chevron-right', 'icon-sm')}</span>
       </button>
-      <a class="iso-row iso-act" href="/app/notifications" data-link>
+      <a class="iso-row iso-act" href="${inHubScope ? '/app/notifications?scope=global' : '/app/notifications'}" data-link>
         ${icon('bell', 'icon-sm')}<span>${t('notifications')}</span>${icon('chevron-right', 'icon-sm')}
       </a>
     </div>

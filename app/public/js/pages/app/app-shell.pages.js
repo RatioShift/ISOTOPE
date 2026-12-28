@@ -739,7 +739,7 @@ export async function renderAppMore() {
 
 /* === /app/notifications (Scoped: Hub = Global/Company only; Mess = Mess + Global) === */
 export async function renderNotifications({ query = {} } = {}) {
-  const isGlobal = query.scope === 'global' || !state.membership;
+  const isGlobal = query.scope === 'global' || state.uiScope === 'hub' || !state.membership;
   const qs = isGlobal ? '?scope=global' : '?scope=mess';
   const data = await api(`/api/notifications${qs}`);
   await api(`/api/notifications/read-all${qs}`, { method: 'POST' }).catch(() => {});
