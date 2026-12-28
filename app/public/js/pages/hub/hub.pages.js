@@ -17,12 +17,12 @@ export function hubShell(content, { showBack = false, backHref = '/hub', title =
     <header class="hub-nav">
       <div class="hub-nav__inner">
         ${showBack
-          ? `<a class="iso-icon-btn iso-act" href="${esc(backHref)}" data-link aria-label="Back">${icon('arrow-left', 'icon-sm')}</a>`
+          ? `<a class="iso-icon-btn iso-act" href="${esc(backHref)}" data-back aria-label="Back">${icon('arrow-left', 'icon-sm')}</a>`
           : brandLockup({ href: '/hub' })}
         ${title ? `<strong class="t-title-md">${esc(title)}</strong>` : ''}
         <div class="hub-nav__actions">
           ${!showBack
-            ? `<a href="/app/notifications" data-link class="iso-icon-btn iso-act" aria-label="${t('notifications')}" title="${t('notifications')}">
+            ? `<a href="/app/notifications?scope=global" data-link class="iso-icon-btn iso-act" aria-label="${t('notifications')}" title="${t('notifications')}">
                  ${icon('bell', 'icon-sm')}
                  ${unreadNotifs > 0 ? `<span class="notif-dot">${unreadNotifs > 9 ? '9+' : unreadNotifs}</span>` : ''}
                </a>

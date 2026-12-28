@@ -278,16 +278,52 @@ export function registerAccountRoutes(router) {
     sendJson(res, 200, { ok: true, nextRoute: '/login' }, { 'Set-Cookie': revokeSession(session.id) });
   });
 
-  // Notifications
+  // Notifications (scoped: 'global' = company-only for Hub; 'mess' = company + current mess)
   router.get('/api/notifications', (req, res) => {
     const { user } = requireAuth(req);
-    const rows = getDb().prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 40').all(user.id);
-    sendJson(res, 200, { notifications: rows });
+    const db = getDb();
+    const url = new URL(req.url, 'http://local');
+    const scope = url.searchParams.get('scope') || 'mess';
+    let rows;
+    if (scope === 'global') {
+      rows = db.prepare(`
+        SELECT * FROM notifications
+        WHERE user_id = ? AND mess_id IS NULL
+        ORDER BY created_at DESC LIMIT 40
+      `).all(user.id);
+    } else {
+      const active = getActiveMembership(user.id);
+      rows = active
+        ? db.prepare(`
+            SELECT * FROM notifications
+            WHERE user_id = ? AND (mess_id IS NULL OR mess_id = ?)
+            ORDER BY created_at DESC LIMIT 40
+          `).all(user.id, active.mess_id)
+        : db.prepare(`
+            SELECT * FROM notifications
+            WHERE user_id = ? AND mess_id IS NULL
+            ORDER BY created_at DESC LIMIT 40
+          `).all(user.id);
+    }
+    sendJson(res, 200, { scope, notifications: rows });
   });
 
   router.post('/api/notifications/read-all', (req, res) => {
     const { user } = requireAuth(req);
-    getDb().prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL').run(nowIso(), user.id);
+    const db = getDb();
+    const url = new URL(req.url, 'http://local');
+    const scope = url.searchParams.get('scope') || 'mess';
+    const now = nowIso();
+    if (scope === 'global') {
+      db.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND mess_id IS NULL AND read_at IS NULL').run(now, user.id);
+    } else {
+      const active = getActiveMembership(user.id);
+      if (active) {
+        db.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND (mess_id IS NULL OR mess_id = ?) AND read_at IS NULL').run(now, user.id, active.mess_id);
+      } else {
+        db.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND mess_id IS NULL AND read_at IS NULL').run(now, user.id);
+      }
+    }
     sendJson(res, 200, { ok: true });
   });
 

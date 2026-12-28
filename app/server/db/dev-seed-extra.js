@@ -65,4 +65,28 @@ export function seedDevExtraMess(tx) {
   insertLedger.run('l_blue_n_rent', mBlue, uNadia, month, 'rent', 'Seat rent', 400000, 'settled', 'bKash', uFarhan, now, now);
   insertLedger.run('l_blue_n_util', mBlue, uNadia, month, 'utility', 'Utility share', 55000, 'due', null, uFarhan, now, now);
   insertLedger.run('l_blue_n_meals', mBlue, uNadia, month, 'meals', 'Meals (30 meals)', 165000, 'due', null, uFarhan, now, now);
+
+  // Fill ALL profile fields for Green House (GREEN-26) members so Mess 1 is 100% complete.
+  // Blue Nest (BLUE-26) members intentionally stay minimal/blank for empty-state testing.
+  const updateProfile = tx.prepare(`
+    UPDATE users
+    SET alt_phone = ?, address = ?, permanent_address = ?, blood_group = ?,
+        occupation = ?, emergency_contact_name = ?, emergency_contact_phone = ?,
+        bio = ?, updated_at = ?
+    WHERE id = ?
+  `);
+  updateProfile.run('01811-223300', 'House 14, Road 6, Mirpur 10, Dhaka', 'Sadar Upazila, Bogura', 'O+', 'CSE Student, BUET', 'Father (Abdul Karim)', '01711-998801', 'Prefers dinner after 9 PM · early riser', now, 'u_you');
+  updateProfile.run('01811-000011', 'House 14, Road 6, Mirpur 10, Dhaka', 'Dhanbari, Tangail', 'B+', 'Software Engineer', 'Elder Brother (Tariq)', '01711-998802', 'Green House manager · settles bills on the 1st', now, 'u_sajid');
+  updateProfile.run('01912-334400', 'House 14, Road 6, Mirpur 10, Dhaka', 'Kotwali, Rajshahi', 'A+', 'EEE Student, DUET', 'Mother (Salma Begum)', '01712-998803', 'Evening gym · bazar turns on weekends', now, 'u_rakib');
+  updateProfile.run('01613-445500', 'House 14, Road 6, Mirpur 10, Dhaka', 'Sadar, Cumilla', 'AB+', 'Junior Designer', 'Father (Rafiqul Islam)', '01713-998804', 'Quiet roommate · cooks great khichuri', now, 'u_nayeem');
+  updateProfile.run('01514-556600', 'House 14, Road 6, Mirpur 10, Dhaka', 'Gournadi, Barishal', 'A-', 'BBA Student, DU', 'Uncle (Kamal Hossain)', '01714-998805', 'Night owl · tea lover', now, 'u_tanvir');
+
+  // Seed Global Company Announcements (mess_id = NULL) so Hub Bell shows ONLY global notices
+  const insertGlobal = tx.prepare(`
+    INSERT INTO notifications (id, user_id, mess_id, type, title, body, link_path, created_at)
+    VALUES (?, ?, NULL, 'system_announcement', ?, ?, ?, ?)
+  `);
+  for (const uid of ['u_you', 'u_sajid', 'u_rakib', 'u_blue_mgr', 'u_blue_mem', 'u_new']) {
+    insertGlobal.run(`ng_1_${uid}`, uid, 'Welcome to Isotope 2.0', 'Global announcements now live in your Hub bell. Mess alerts stay neatly inside each mess.', '/hub', now);
+  }
 }

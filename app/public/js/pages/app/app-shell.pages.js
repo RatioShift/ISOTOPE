@@ -736,29 +736,32 @@ export async function renderAppMore() {
   navigate('/account/settings', { replace: true });
 }
 
-/* === /app/notifications (Context-aware: NO dashboard bottom nav if user is not in a mess!) === */
-export async function renderNotifications() {
-  const data = await api('/api/notifications');
-  await api('/api/notifications/read-all', { method: 'POST' }).catch(() => {});
+/* === /app/notifications (Scoped: Hub = Global/Company only; Mess = Mess + Global) === */
+export async function renderNotifications({ query = {} } = {}) {
+  const isGlobal = query.scope === 'global' || !state.membership;
+  const qs = isGlobal ? '?scope=global' : '?scope=mess';
+  const data = await api(`/api/notifications${qs}`);
+  await api(`/api/notifications/read-all${qs}`, { method: 'POST' }).catch(() => {});
   const body = `
+    <p class="settings-group-label">${isGlobal ? 'Isotope announcements (Global)' : 'Mess &amp; global notifications'}</p>
     <div class="list-group">
-      ${data.notifications.map((n) => `<a class="iso-row iso-row--no-icon iso-act" href="${esc(n.link_path || (state.membership ? '/app/home' : '/hub'))}" data-link>
+      ${data.notifications.map((n) => `<a class="iso-row iso-row--no-icon iso-act" href="${esc(n.link_path || (isGlobal ? '/hub' : '/app/home'))}" data-link>
         <div>
           <strong class="t-body">${esc(n.title)}</strong>
           <p class="t-caption secondary">${esc(n.body)}</p>
           <p class="t-caption muted">${esc(formatDateTime(n.created_at))}</p>
         </div>
         ${n.read_at ? '' : `<span class="badge badge--info">New</span>`}
-      </a>`).join('') || `<div class="iso-row iso-row--no-icon"><span class="muted">No notifications yet.</span></div>`}
+      </a>`).join('') || `<div class="iso-row iso-row--no-icon"><span class="muted">${isGlobal ? 'No global announcements right now.' : 'No notifications yet.'}</span></div>`}
     </div>
   `;
 
-  if (!state.membership) {
+  if (isGlobal) {
     root().innerHTML = hubShell(body, { showBack: true, backHref: '/hub', title: t('notifications') });
     bindGlobalUiHelpers();
     return;
   }
 
   root().innerHTML = appShell({ activeTab: 'home', title: t('notifications'), narrow: true, body });
-  bindShellCommon(renderNotifications);
+  bindShellCommon(() => renderNotifications({ query }));
 }
