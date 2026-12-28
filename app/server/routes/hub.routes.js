@@ -18,7 +18,8 @@ export function registerHubRoutes(router) {
     const { user } = requireOnboarded(req);
     const db = getDb();
     const active = getActiveMembership(user.id);
-    const unreadNotifs = db.prepare('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND read_at IS NULL').get(user.id).c;
+    // Hub bell displays global/company notifications ONLY (mess_id IS NULL)
+    const unreadNotifs = db.prepare('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND mess_id IS NULL AND read_at IS NULL').get(user.id).c;
 
     if (active) {
       const pendingLeave = db.prepare(`

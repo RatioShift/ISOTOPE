@@ -191,7 +191,7 @@ export function authLayout({ title, subtitle = '', body, footer = '', backHref =
     <main class="auth-main">
       <div class="auth-brand">
         ${backHref
-          ? `<a class="iso-icon-btn iso-act" href="${esc(backHref)}" data-link aria-label="Go back">${icon('arrow-left')}</a>`
+          ? `<a class="iso-icon-btn iso-act" href="${esc(backHref)}" data-back aria-label="Go back">${icon('arrow-left')}</a>`
           : brandLockup({ href: '/' })}
         ${themeToggleBtn()}
       </div>
@@ -265,7 +265,7 @@ export function isotopeHeroAuthLayout({ title, subtitle = '', body, afterCard = 
           <div class="auth-hero__scrim" aria-hidden="true"></div>
           <div class="auth-hero__bar">
             ${backHref
-              ? `<a class="iso-icon-btn iso-act" href="${esc(backHref)}" data-link aria-label="Go back">${icon('arrow-left', 'icon-sm')}</a>`
+              ? `<a class="iso-icon-btn iso-act" href="${esc(backHref)}" data-back aria-label="Go back">${icon('arrow-left', 'icon-sm')}</a>`
               : `<span class="brand-lockup"><img src="/assets/isotope-mark-reverse.svg" alt="" style="width:22px;height:22px;"><span class="wordmark t-title-md">Is<span class="o-light">o</span>t<span class="o-heavy">o</span>pe</span></span>`}
             <div class="auth-hero__controls">${langToggleBtn()}${themeToggleBtn()}</div>
           </div>

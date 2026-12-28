@@ -17,16 +17,22 @@ export function registerAccountRoutes(router) {
   // Profile Edit & Save (/onboarding/profile)
   router.post('/api/account/profile', (req, res, body) => {
     const { user } = requireAuth(req);
+    const cleanText = (v, max) => String(v || '').replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+
     const fullName = assertValidFullName(body.fullName);
     const phone = assertValidPhone(body.phone, { required: false, label: 'primary mobile number' });
     const altPhone = assertValidPhone(body.altPhone, { required: false, label: 'backup / WhatsApp number' });
-    const address = String(body.address || '').trim().slice(0, 200);
-    const permanentAddress = String(body.permanentAddress || '').trim().slice(0, 200);
+    const address = cleanText(body.address, 200);
+    const permanentAddress = cleanText(body.permanentAddress, 200);
     const bloodGroup = String(body.bloodGroup || '').trim().toUpperCase();
-    const occupation = String(body.occupation || '').trim().slice(0, 80);
-    const emergencyContactName = String(body.emergencyContactName || '').trim().slice(0, 80);
+    const occupation = cleanText(body.occupation, 80);
+    const emergencyContactName = cleanText(body.emergencyContactName, 80);
     const emergencyContactPhone = assertValidPhone(body.emergencyContactPhone, { required: false, label: 'emergency contact number' });
-    const bio = String(body.bio || '').trim().slice(0, 240);
+    const bio = cleanText(body.bio, 120);
+
+    if (phone && emergencyContactPhone && emergencyContactPhone === phone) {
+      throw new HttpError(400, 'EMERGENCY_SAME_AS_PRIMARY', 'Emergency contact number must be different from your primary mobile number.');
+    }
 
     const ALLOWED_BLOOD = new Set(['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']);
     if (!ALLOWED_BLOOD.has(bloodGroup)) throw new HttpError(400, 'INVALID_BLOOD_GROUP', 'Choose a valid blood group.');
@@ -67,7 +73,7 @@ export function registerAccountRoutes(router) {
       userId: user.id,
       targetEmail: newEmail,
       purpose: 'change_email',
-      linkPath: '/onboarding/profile',
+      linkPath: '/account/security',
       emailSubject: 'Confirm your new Isotope email',
       emailIntro: `Open the link below to move your Isotope account to ${newEmail}.`,
     });
@@ -272,16 +278,52 @@ export function registerAccountRoutes(router) {
     sendJson(res, 200, { ok: true, nextRoute: '/login' }, { 'Set-Cookie': revokeSession(session.id) });
   });
 
-  // Notifications
+  // Notifications (scoped: 'global' = company-only for Hub; 'mess' = company + current mess)
   router.get('/api/notifications', (req, res) => {
     const { user } = requireAuth(req);
-    const rows = getDb().prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 40').all(user.id);
-    sendJson(res, 200, { notifications: rows });
+    const db = getDb();
+    const url = new URL(req.url, 'http://local');
+    const scope = url.searchParams.get('scope') || 'mess';
+    let rows;
+    if (scope === 'global') {
+      rows = db.prepare(`
+        SELECT * FROM notifications
+        WHERE user_id = ? AND mess_id IS NULL
+        ORDER BY created_at DESC LIMIT 40
+      `).all(user.id);
+    } else {
+      const active = getActiveMembership(user.id);
+      rows = active
+        ? db.prepare(`
+            SELECT * FROM notifications
+            WHERE user_id = ? AND (mess_id IS NULL OR mess_id = ?)
+            ORDER BY created_at DESC LIMIT 40
+          `).all(user.id, active.mess_id)
+        : db.prepare(`
+            SELECT * FROM notifications
+            WHERE user_id = ? AND mess_id IS NULL
+            ORDER BY created_at DESC LIMIT 40
+          `).all(user.id);
+    }
+    sendJson(res, 200, { scope, notifications: rows });
   });
 
   router.post('/api/notifications/read-all', (req, res) => {
     const { user } = requireAuth(req);
-    getDb().prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL').run(nowIso(), user.id);
+    const db = getDb();
+    const url = new URL(req.url, 'http://local');
+    const scope = url.searchParams.get('scope') || 'mess';
+    const now = nowIso();
+    if (scope === 'global') {
+      db.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND mess_id IS NULL AND read_at IS NULL').run(now, user.id);
+    } else {
+      const active = getActiveMembership(user.id);
+      if (active) {
+        db.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND (mess_id IS NULL OR mess_id = ?) AND read_at IS NULL').run(now, user.id, active.mess_id);
+      } else {
+        db.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND mess_id IS NULL AND read_at IS NULL').run(now, user.id);
+      }
+    }
     sendJson(res, 200, { ok: true });
   });
 

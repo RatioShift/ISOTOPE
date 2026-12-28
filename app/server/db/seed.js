@@ -2,7 +2,8 @@
 import { getDb, withTransaction } from './index.js';
 import { hashPassword, sha256, randomId } from '../utils/crypto.js';
 import { nowIso, dhakaCurrentMonth, addMsIso } from '../utils/time-and-validation.js';
-import { SECURITY } from '../config.js';
+import { SECURITY, IS_PROD } from '../config.js';
+import { seedDevExtraMess } from './dev-seed-extra.js';
 
 export function seedIfEmpty() {
   const db = getDb();
@@ -198,6 +199,11 @@ export function seedIfEmpty() {
     insertNotif.run('n_2', uYou, mGreen, 'due_reminder', 'December bill due in 5 days', '৳2,340.40 remaining (Meals + Utility − Bazar).', '/app/home', now);
     insertNotif.run('n_3', uSajid, mGreen, 'join_request', 'New join request from Tarek', 'Review and approve or decline Tarek.', '/app/mess/requests', now);
     insertNotif.run('n_4', uSajid, mGreen, 'payment_sent', 'Nayeem sent Utility payment', '৳630 via bKash · waiting for your verification.', '/app/mess', now);
+
+    // Extra isolated development mess (Blue Nest · BLUE-26)
+    if (!IS_PROD) {
+      seedDevExtraMess(tx);
+    }
   });
 
   return true;

@@ -1,7 +1,12 @@
-/* Lightweight History API SPA Router */
+/* Lightweight History API SPA Router with global history-aware Back stack */
 const routes = [];
+const navStack = [];
 let onNotFound = () => {};
 let currentCleanup = null;
+
+function currentFullPath() {
+  return window.location.pathname + window.location.search;
+}
 
 export function registerRoute(pattern, handler) {
   const paramNames = [];
@@ -16,10 +21,28 @@ export function setNotFoundHandler(fn) {
   onNotFound = fn;
 }
 
-export function navigate(path, { replace = false } = {}) {
+export function navigate(path, { replace = false, _fromBack = false } = {}) {
+  const prev = currentFullPath();
+  if (!_fromBack && prev && prev !== path) {
+    if (replace) {
+      if (navStack.length > 0 && navStack[navStack.length - 1] === prev) navStack.pop();
+    } else {
+      navStack.push(prev);
+      if (navStack.length > 40) navStack.shift();
+    }
+  }
   if (replace) history.replaceState(null, '', path);
   else history.pushState(null, '', path);
   resolveRoute();
+}
+
+export function goBack(fallbackHref = '/') {
+  if (navStack.length > 0) {
+    const target = navStack.pop();
+    navigate(target, { replace: false, _fromBack: true });
+    return;
+  }
+  navigate(fallbackHref, { replace: true, _fromBack: true });
 }
 
 export async function resolveRoute() {
@@ -47,6 +70,12 @@ export async function resolveRoute() {
 
 export function startRouter() {
   document.addEventListener('click', (e) => {
+    const backBtn = e.target.closest('a[data-back]');
+    if (backBtn) {
+      e.preventDefault();
+      goBack(backBtn.getAttribute('href') || '/');
+      return;
+    }
     const link = e.target.closest('a[data-link]');
     if (!link) return;
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || link.target === '_blank') return;

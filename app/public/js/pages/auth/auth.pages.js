@@ -14,6 +14,7 @@ import {
   passwordField, noticeBox, bindGlobalUiHelpers, showToast,
 } from '../../ui/components.js';
 import { t } from '../../ui/i18n.js';
+import { renderDatePicker, bindDatePicker, getDatePickerValue } from '../../ui/date-picker.js';
 
 const root = () => document.getElementById('root');
 
@@ -77,11 +78,20 @@ export function renderLogin({ query = {} } = {}) {
     `,
     afterCard: state.features?.demoMode ? `
       <details class="demo-drawer">
-        <summary><span>Demo accounts (quick fill)</span>${icon('chevron-right', 'icon-xs')}</summary>
-        <div class="demo-drawer__body row-wrap">
-          <button type="button" class="iso-chip iso-act" data-demo="you@isotope.local|my mess password 2026">Member (You)</button>
-          <button type="button" class="iso-chip iso-act" data-demo="sajid@isotope.local|green house manager 2026">Manager (Sajid)</button>
-          <button type="button" class="iso-chip iso-act" data-demo="new@isotope.local|new member account 2026">No mess (Hub)</button>
+        <summary><span>Demo accounts (2 messes · quick fill)</span>${icon('chevron-right', 'icon-xs')}</summary>
+        <div class="demo-drawer__body stack-sm" style="gap:6px;">
+          <p class="t-micro muted">Green House (GREEN-26)</p>
+          <div class="row-wrap">
+            <button type="button" class="iso-chip iso-act" data-demo="sajid@isotope.local|green house manager 2026">Manager · Sajid</button>
+            <button type="button" class="iso-chip iso-act" data-demo="you@isotope.local|my mess password 2026">Member · Rafiq</button>
+            <button type="button" class="iso-chip iso-act" data-demo="rakib@isotope.local|rakib green house 2026">Member · Rakib</button>
+          </div>
+          <p class="t-micro muted" style="margin-top:4px;">Blue Nest (BLUE-26) &amp; Unassigned</p>
+          <div class="row-wrap">
+            <button type="button" class="iso-chip iso-act" data-demo="farhan@isotope.local|blue nest manager 2026">Manager · Farhan</button>
+            <button type="button" class="iso-chip iso-act" data-demo="nadia@isotope.local|nadia blue nest 2026">Member · Nadia</button>
+            <button type="button" class="iso-chip iso-act" data-demo="new@isotope.local|new member account 2026">No mess (Hub)</button>
+          </div>
         </div>
       </details>
     ` : '',
@@ -156,11 +166,6 @@ export function renderLogin({ query = {} } = {}) {
   };
 }
 
-const MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
-
 function authStepBar(activeStep = 1) {
   const step = (n, label) => {
     const cls = n < activeStep ? 'is-done' : n === activeStep ? 'is-active' : '';
@@ -172,162 +177,6 @@ function authStepBar(activeStep = 1) {
     <span class="auth-step__line ${activeStep > 1 ? 'is-done' : ''}" aria-hidden="true"></span>
     ${step(2, t('step_verify'))}
   </div>`;
-}
-
-const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-function buildDobPicker(selectedDob = '') {
-  const [sy = '', sm = '', sd = ''] = (selectedDob || '').split('-');
-  const mIdx = Number(sm) - 1;
-  const monthBadge = (mIdx >= 0 && mIdx < 12) ? MONTHS_SHORT[mIdx] : '';
-  const currentYear = new Date().getFullYear();
-  const years = Array.from({ length: 90 }, (_, i) => currentYear - 5 - i);
-  const days = Array.from({ length: 31 }, (_, i) => i + 1);
-
-  return `<div class="field-group">
-    <label class="field-label" for="su-dob-day" style="padding-left:2px;">Date of birth</label>
-    <div class="dob-composite" id="dob-composite">
-      <div class="dob-field-wrap">
-        <input class="iso-field text-center num" id="su-dob-day" type="text" inputmode="numeric" maxlength="2" placeholder="DD" value="${esc(sd)}" autocomplete="off" aria-label="Day" required>
-        <div class="dob-popover" id="dob-pop-d" hidden role="listbox" aria-label="Day list">
-          ${days.map((d) => `<button type="button" class="dob-pop-item num" data-val="${String(d).padStart(2, '0')}" aria-selected="${Number(sd) === d}">${String(d).padStart(2, '0')}</button>`).join('')}
-        </div>
-      </div>
-      <div class="dob-field-wrap">
-        <div class="dob-mm-wrap">
-          <input class="iso-field num" id="su-dob-month" type="text" inputmode="numeric" maxlength="2" placeholder="MM" value="${esc(sm)}" autocomplete="off" aria-label="Month (1–12)" required>
-          <span class="dob-mm-badge" id="su-dob-mbadge" ${monthBadge ? '' : 'hidden'}>${esc(monthBadge)}</span>
-        </div>
-        <div class="dob-popover dob-popover--wide" id="dob-pop-m" hidden role="listbox" aria-label="Month list">
-          ${MONTHS.map((m, idx) => `<button type="button" class="dob-pop-item" data-val="${String(idx + 1).padStart(2, '0')}" aria-selected="${Number(sm) === idx + 1}">${String(idx + 1).padStart(2, '0')} · ${m}</button>`).join('')}
-        </div>
-      </div>
-      <div class="dob-field-wrap">
-        <input class="iso-field text-center num" id="su-dob-year" type="text" inputmode="numeric" maxlength="4" placeholder="YYYY" value="${esc(sy)}" autocomplete="off" aria-label="Year" required>
-        <div class="dob-popover" id="dob-pop-y" hidden role="listbox" aria-label="Year list">
-          ${years.map((y) => `<button type="button" class="dob-pop-item num" data-val="${y}" aria-selected="${Number(sy) === y}">${y}</button>`).join('')}
-        </div>
-      </div>
-    </div>
-    <span class="field-help">Type DD / MM (e.g. 4 → April) / YYYY, or scroll above.</span>
-  </div>`;
-}
-
-function bindDobPicker() {
-  const wrap = document.getElementById('dob-composite');
-  const dayEl = document.getElementById('su-dob-day');
-  const monEl = document.getElementById('su-dob-month');
-  const yrEl = document.getElementById('su-dob-year');
-  const badgeEl = document.getElementById('su-dob-mbadge');
-  const popD = document.getElementById('dob-pop-d');
-  const popM = document.getElementById('dob-pop-m');
-  const popY = document.getElementById('dob-pop-y');
-  const allPops = [popD, popM, popY];
-
-  const closeAll = () => allPops.forEach((p) => { p.hidden = true; });
-  const showPop = (pop) => {
-    allPops.forEach((p) => { p.hidden = p !== pop; });
-  };
-
-  const scrollToMatch = (pop, targetVal) => {
-    let matched = null;
-    pop.querySelectorAll('.dob-pop-item').forEach((btn) => {
-      const hit = targetVal !== '' && btn.dataset.val === targetVal;
-      btn.setAttribute('aria-selected', String(hit));
-      if (hit) matched = btn;
-    });
-    if (matched) matched.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  };
-
-  const updateMonthBadge = () => {
-    const n = Number(monEl.value);
-    if (n >= 1 && n <= 12 && monEl.value.trim() !== '') {
-      badgeEl.textContent = MONTHS_SHORT[n - 1];
-      badgeEl.hidden = false;
-    } else {
-      badgeEl.hidden = true;
-    }
-  };
-
-  // Focus opens floating popover above that specific box
-  dayEl.onfocus = () => {
-    showPop(popD);
-    if (dayEl.value) scrollToMatch(popD, dayEl.value.padStart(2, '0'));
-  };
-  monEl.onfocus = () => {
-    showPop(popM);
-    if (monEl.value) scrollToMatch(popM, monEl.value.padStart(2, '0'));
-  };
-  yrEl.onfocus = () => {
-    showPop(popY);
-    if (yrEl.value.length === 4) scrollToMatch(popY, yrEl.value);
-  };
-
-  // Typing auto-scrolls the floating list immediately
-  dayEl.oninput = () => {
-    dayEl.value = dayEl.value.replace(/\D/g, '').slice(0, 2);
-    showPop(popD);
-    const n = Number(dayEl.value);
-    if (n >= 1 && n <= 31) scrollToMatch(popD, String(n).padStart(2, '0'));
-  };
-  monEl.oninput = () => {
-    monEl.value = monEl.value.replace(/\D/g, '').slice(0, 2);
-    updateMonthBadge();
-    showPop(popM);
-    const n = Number(monEl.value);
-    if (n >= 1 && n <= 12) scrollToMatch(popM, String(n).padStart(2, '0'));
-  };
-  monEl.onblur = () => {
-    const n = Number(monEl.value);
-    if (n >= 1 && n <= 12) {
-      monEl.value = String(n).padStart(2, '0');
-      updateMonthBadge();
-    }
-  };
-  yrEl.oninput = () => {
-    yrEl.value = yrEl.value.replace(/\D/g, '').slice(0, 4);
-    showPop(popY);
-    if (yrEl.value.length === 4) {
-      scrollToMatch(popY, yrEl.value);
-    } else if (yrEl.value.length >= 2) {
-      const approx = [...popY.querySelectorAll('.dob-pop-item')].find((b) => b.dataset.val.startsWith(yrEl.value));
-      if (approx) approx.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }
-  };
-
-  // Clicking an option inside any floating popover fills & advances cleanly
-  popD.onclick = (e) => {
-    const btn = e.target.closest('.dob-pop-item');
-    if (!btn) return;
-    dayEl.value = btn.dataset.val;
-    scrollToMatch(popD, btn.dataset.val);
-    closeAll();
-    monEl.focus();
-  };
-  popM.onclick = (e) => {
-    const btn = e.target.closest('.dob-pop-item');
-    if (!btn) return;
-    monEl.value = btn.dataset.val;
-    updateMonthBadge();
-    scrollToMatch(popM, btn.dataset.val);
-    closeAll();
-    yrEl.focus();
-  };
-  popY.onclick = (e) => {
-    const btn = e.target.closest('.dob-pop-item');
-    if (!btn) return;
-    yrEl.value = btn.dataset.val;
-    scrollToMatch(popY, btn.dataset.val);
-    closeAll();
-  };
-
-  // Close popovers when clicking outside the composite DOB widget
-  const onDocClick = (e) => {
-    if (!wrap || !wrap.contains(e.target)) closeAll();
-  };
-  document.addEventListener('pointerdown', onDocClick);
-
-  return () => document.removeEventListener('pointerdown', onDocClick);
 }
 
 /* === /signup === */
@@ -366,7 +215,7 @@ export function renderSignup() {
           autocomplete: 'new-password',
           placeholder: t('pw_placeholder'),
         })}
-        ${buildDobPicker(draft.dateOfBirth || '')}
+        ${renderDatePicker({ idPrefix: 'su-dob', value: draft.dateOfBirth || '' })}
         <div class="terms-row">
           <input type="checkbox" id="su-terms" ${draft.acceptedTerms ? 'checked' : ''} required aria-label="${t('agree_prefix')}">
           <span class="t-caption secondary">${t('agree_prefix')} <a href="/terms" data-link style="text-decoration:underline;">${t('terms')}</a> ${t('and')} <a href="/privacy" data-link style="text-decoration:underline;">${t('privacy')}</a>.</span>
@@ -379,17 +228,13 @@ export function renderSignup() {
     `,
   });
   bindGlobalUiHelpers();
-  const cleanupDob = bindDobPicker();
+  const cleanupDob = bindDatePicker('su-dob');
 
   const errBox = document.getElementById('signup-err');
   document.getElementById('signup-form').onsubmit = async (e) => {
     e.preventDefault();
     errBox.innerHTML = '';
-    const d = document.getElementById('su-dob-day').value.trim().padStart(2, '0');
-    const m = document.getElementById('su-dob-month').value.trim().padStart(2, '0');
-    const y = document.getElementById('su-dob-year').value.trim();
-    const dateOfBirth = (y.length === 4 && Number(m) >= 1 && Number(m) <= 12 && Number(d) >= 1 && Number(d) <= 31)
-      ? `${y}-${m}-${d}` : '';
+    const dateOfBirth = getDatePickerValue('su-dob');
     const body = {
       fullName: document.getElementById('su-name').value.trim(),
       phone: document.getElementById('su-phone').value.trim(),
@@ -638,23 +483,19 @@ export function renderCompleteProfile() {
           <label class="field-label" for="cp-phone">${t('mobile')}</label>
           <input class="iso-field" id="cp-phone" type="tel" inputmode="tel" value="${esc(state.user.phone || '')}" placeholder="01711-223344" required>
         </div>
-        ${buildDobPicker(state.user.dateOfBirth || '')}
+        ${renderDatePicker({ idPrefix: 'su-dob', value: state.user.dateOfBirth || '' })}
         <button type="submit" class="iso-btn iso-btn--primary iso-btn--block auth-cta iso-act" style="margin-top:var(--space-1);">${t('save_continue')}</button>
       </form>
     `,
   });
   bindGlobalUiHelpers();
-  const cleanupDob = bindDobPicker();
+  const cleanupDob = bindDatePicker('su-dob');
 
   document.getElementById('cp-form').onsubmit = async (e) => {
     e.preventDefault();
     const errBox = document.getElementById('cp-err');
     errBox.innerHTML = '';
-    const d = document.getElementById('su-dob-day').value.trim().padStart(2, '0');
-    const m = document.getElementById('su-dob-month').value.trim().padStart(2, '0');
-    const y = document.getElementById('su-dob-year').value.trim();
-    const dateOfBirth = (y.length === 4 && Number(m) >= 1 && Number(m) <= 12 && Number(d) >= 1 && Number(d) <= 31)
-      ? `${y}-${m}-${d}` : '';
+    const dateOfBirth = getDatePickerValue('su-dob');
     const payload = {
       fullName: document.getElementById('cp-name').value.trim(),
       phone: document.getElementById('cp-phone').value.trim(),

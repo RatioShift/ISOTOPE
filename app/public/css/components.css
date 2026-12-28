@@ -40,6 +40,39 @@ h1, h2, h3, h4, p { margin: 0; }
 /* Bangla typographic safety (no letter-spacing, min-height safety) */
 :lang(bn) { letter-spacing: 0 !important; }
 
+/* Compact accessible tooltip for locked fields (e.g. Date of birth) */
+.iso-info-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  cursor: help;
+  outline: none;
+}
+.iso-info-tip__bubble {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--text-primary);
+  color: var(--bg-surface-elevated);
+  font: var(--micro);
+  white-space: nowrap;
+  padding: 6px 10px;
+  border-radius: 8px;
+  box-shadow: var(--elevation-float);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-snap) var(--ease-settle);
+  z-index: 30;
+}
+.iso-info-tip:hover .iso-info-tip__bubble,
+.iso-info-tip:focus-visible .iso-info-tip__bubble,
+.iso-info-tip:focus-within .iso-info-tip__bubble {
+  opacity: 1;
+}
+
 /* Wordmark: first 'o' light 200, second 'o' bold 700 — always Latin spacing even in Bangla mode */
 .wordmark,
 :lang(bn) .wordmark {

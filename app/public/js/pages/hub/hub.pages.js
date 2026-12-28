@@ -17,12 +17,12 @@ export function hubShell(content, { showBack = false, backHref = '/hub', title =
     <header class="hub-nav">
       <div class="hub-nav__inner">
         ${showBack
-          ? `<a class="iso-icon-btn iso-act" href="${esc(backHref)}" data-link aria-label="Back">${icon('arrow-left', 'icon-sm')}</a>`
+          ? `<a class="iso-icon-btn iso-act" href="${esc(backHref)}" data-back aria-label="Back">${icon('arrow-left', 'icon-sm')}</a>`
           : brandLockup({ href: '/hub' })}
         ${title ? `<strong class="t-title-md">${esc(title)}</strong>` : ''}
         <div class="hub-nav__actions">
           ${!showBack
-            ? `<a href="/app/notifications" data-link class="iso-icon-btn iso-act" aria-label="${t('notifications')}" title="${t('notifications')}">
+            ? `<a href="/app/notifications?scope=global" data-link class="iso-icon-btn iso-act" aria-label="${t('notifications')}" title="${t('notifications')}">
                  ${icon('bell', 'icon-sm')}
                  ${unreadNotifs > 0 ? `<span class="notif-dot">${unreadNotifs > 9 ? '9+' : unreadNotifs}</span>` : ''}
                </a>
@@ -46,8 +46,8 @@ function hubHeaderRow(u, subtitle) {
       </div>
       ${avatarHtml(u, { className: 'hub-avatar-lg' })}
     </section>
-    <a href="/onboarding/profile" data-link class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act" style="min-height:2.75rem;">
-      ${icon('user', 'icon-xs')}<span>${t('edit_profile_email')}</span>
+    <a href="/account/profile?from=hub" data-link class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act" style="min-height:2.75rem;">
+      ${icon('user', 'icon-xs')}<span>${t('my_profile')}</span>
     </a>
   `;
 }
@@ -59,13 +59,13 @@ export async function renderAccountSettings() {
     if (!me.authenticated) return navigate('/login', { replace: true });
   }
   const u = state.user;
-  const initial = (u.fullName || u.email || 'U').trim()[0].toUpperCase();
   const isDark = getTheme() === 'dark';
   const hasMess = Boolean(state.membership);
   const isMgr = state.membership?.role === 'manager';
-  const backHref = hasMess ? '/app/home' : '/hub';
+  const inHubScope = state.uiScope === 'hub' || !hasMess;
+  const backHref = inHubScope ? '/hub' : '/app/home';
 
-  const messMgmtHtml = hasMess ? `
+  const messMgmtHtml = !inHubScope ? `
     <p class="settings-group-label">${t('mess_management')}</p>
     <div class="list-group">
       <a class="iso-row iso-act" href="/hub" data-link>${icon('arrow-right-left', 'icon-sm')}<span>Hub / Leave mess</span>${icon('chevron-right', 'icon-sm')}</a>
@@ -84,7 +84,7 @@ export async function renderAccountSettings() {
     <section class="settings-profile-head">
       <div class="settings-avatar-wrap">
         ${avatarHtml(u, { className: 'hub-avatar-lg', style: 'width:5rem;height:5rem;font-size:1.9rem;' })}
-        <a href="/onboarding/profile" data-link class="settings-avatar-edit" aria-label="Edit profile">${icon('user', 'icon-xs')}</a>
+        <a href="/account/profile?from=settings" data-link class="settings-avatar-edit" aria-label="${t('my_profile')}" title="${t('my_profile')}">${icon('user', 'icon-xs')}</a>
       </div>
       <div style="min-width:0;max-width:100%;">
         <strong class="t-title-lg" style="display:block;">${esc(u.fullName)}</strong>
@@ -95,7 +95,7 @@ export async function renderAccountSettings() {
     <p class="settings-group-label">${t('account')}</p>
     <div class="list-group">
       <a class="iso-row iso-act" href="/onboarding/profile" data-link>
-        ${icon('user', 'icon-sm')}<span>${t('edit_profile_email')}</span>${icon('chevron-right', 'icon-sm')}
+        ${icon('user', 'icon-sm')}<span>${t('edit_profile')}</span>${icon('chevron-right', 'icon-sm')}
       </a>
       <a class="iso-row iso-act" href="/account/mess-history" data-link>
         ${icon('history', 'icon-sm')}<span>${t('mess_history_title')}</span>${icon('chevron-right', 'icon-sm')}
@@ -119,7 +119,7 @@ export async function renderAccountSettings() {
         <span>${t('language')}</span>
         <span class="row-wrap" style="gap:6px;"><span class="t-caption muted">${getLang() === 'bn' ? 'বাংলা' : 'English'}</span>${icon('chevron-right', 'icon-sm')}</span>
       </button>
-      <a class="iso-row iso-act" href="/app/notifications" data-link>
+      <a class="iso-row iso-act" href="${inHubScope ? '/app/notifications?scope=global' : '/app/notifications'}" data-link>
         ${icon('bell', 'icon-sm')}<span>${t('notifications')}</span>${icon('chevron-right', 'icon-sm')}
       </a>
     </div>
@@ -157,6 +157,7 @@ export async function renderAccountSettings() {
 
 /* === /hub === */
 export async function renderHub() {
+  state.uiScope = 'hub';
   let data;
   try { data = await api('/api/hub'); }
   catch (err) {

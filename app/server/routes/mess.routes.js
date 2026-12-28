@@ -111,7 +111,8 @@ export function registerMessRoutes(router) {
         `).all(membership.mess_id, month)
       : [];
 
-    const unreadNotifs = db.prepare('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND read_at IS NULL').get(user.id).c;
+    // Mess bell displays BOTH global company notifications AND this mess's alerts
+    const unreadNotifs = db.prepare('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND (mess_id IS NULL OR mess_id = ?) AND read_at IS NULL').get(user.id, membership.mess_id).c;
     const pendingRequestsCount = membership.role === 'manager'
       ? db.prepare(`SELECT COUNT(*) AS c FROM mess_memberships WHERE mess_id = ? AND status = 'pending'`).get(membership.mess_id).c
       : 0;

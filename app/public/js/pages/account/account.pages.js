@@ -1,97 +1,111 @@
 /* Profile, Mess History & Account Security pages (Page tree section 4) */
 import { api, state, refreshSession, clearLocalAuthState } from '../../core/api.js';
 import { syncUserToFirestore } from '../../core/firebase.js';
-import { navigate } from '../../core/router.js';
+import { navigate, goBack } from '../../core/router.js';
 import { icon } from '../../ui/icons.js';
 import { esc, formatTaka, formatDateTime, formatDate } from '../../ui/format.js';
 import {
   authLayout, passwordField, noticeBox, bindGlobalUiHelpers, showToast, avatarHtml,
 } from '../../ui/components.js';
+import { renderSelectPicker, bindSelectPicker } from '../../ui/date-picker.js';
 import { hubShell } from '../hub/hub.pages.js';
 import { t } from '../../ui/i18n.js';
 
 const root = () => document.getElementById('root');
 
-/* === /account/profile (Profile Overview — shows full identity, current mess & Edit button) === */
-export async function renderProfileOverview() {
+/* === /account/profile (Redesigned Isotope Identity Card + Bento overview) === */
+export async function renderProfileOverview({ query = {} } = {}) {
   if (!state.user) {
     const me = await refreshSession();
     if (!me.authenticated) return navigate('/login', { replace: true });
   }
   const u = state.user;
   const m = state.membership;
-  const initial = (u.fullName || u.email || 'U').trim()[0].toUpperCase();
-  const backHref = m ? '/app/home' : '/hub';
-  const row = (label, val) => val
+  const from = query.from || '';
+  const inHubScope = from === 'hub' || state.uiScope === 'hub' || !m;
+  const backHref = from === 'settings'
+    ? '/account/settings'
+    : (inHubScope ? '/hub' : '/app/home');
+
+  const statCell = (label, val) => `
+    <div class="iso-card" style="padding:var(--space-3);border-radius:1rem;gap:2px;">
+      <span class="t-micro muted">${esc(label)}</span>
+      <strong class="t-body truncate" style="display:block;">${esc(val || '—')}</strong>
+    </div>`;
+
+  const kvRow = (label, val) => val
     ? `<div class="iso-row iso-row--kv"><span class="t-caption muted">${esc(label)}</span><strong class="t-body">${esc(val)}</strong></div>`
     : '';
 
   root().innerHTML = hubShell(`
-      <section class="settings-profile-head">
-        ${avatarHtml(u, { className: 'hub-avatar-lg', style: 'width:5rem;height:5rem;font-size:1.95rem;' })}
+      <section class="iso-card text-center stack-sm" style="border-radius:1.5rem;padding:var(--space-5) var(--space-4);justify-items:center;">
+        ${avatarHtml(u, { className: 'hub-avatar-lg', style: 'width:5.25rem;height:5.25rem;font-size:2rem;' })}
         <div style="min-width:0;max-width:100%;">
           <strong class="t-title-lg" style="display:block;">${esc(u.fullName)}</strong>
           <p class="t-caption muted truncate">${esc(u.email)}</p>
         </div>
-        ${u.bio ? `<p class="t-caption secondary" style="max-width:22rem;">${esc(u.bio)}</p>` : ''}
-        <a href="/onboarding/profile" data-link class="iso-btn iso-btn--primary iso-btn--pill iso-act" style="min-height:2.75rem;padding-inline:var(--space-5);margin-top:var(--space-1);">
+        ${(u.occupation || u.bloodGroup) ? `
+          <div class="row-wrap" style="justify-content:center;gap:6px;">
+            ${u.occupation ? `<span class="badge badge--info">${esc(u.occupation)}</span>` : ''}
+            ${u.bloodGroup ? `<span class="badge badge--success">${esc(u.bloodGroup)}</span>` : ''}
+          </div>
+        ` : ''}
+        ${u.bio ? `<p class="t-caption secondary" style="max-width:20rem;">${esc(u.bio)}</p>` : ''}
+        <a href="/onboarding/profile" data-link class="iso-btn iso-btn--primary iso-btn--pill iso-act" style="min-height:2.75rem;padding-inline:var(--space-5);margin-top:4px;">
           ${t('edit_profile')}
         </a>
       </section>
 
       <p class="settings-group-label">Current Mess</p>
-      <div class="iso-card" style="border-radius:1.25rem;">
-        ${m ? `
-          <div class="row-between">
-            <div>
-              <span class="badge badge--info">${esc(m.role === 'manager' ? 'Manager' : 'Member')}</span>
-              <strong class="t-title-md" style="display:block;margin-top:4px;">${esc(m.messName)}</strong>
-              <p class="t-caption muted">${esc(m.messCode)} · ${esc(m.roomLabel || 'Room 1')}</p>
+      ${m ? `
+        <section class="hub-mess-hero" style="border-radius:1.375rem;padding:var(--space-4);">
+          <div class="row-between" style="align-items:center;gap:var(--space-3);">
+            <div style="display:grid;gap:4px;">
+              <span class="hub-mess-hero__badge">${esc(m.role === 'manager' ? 'Manager' : 'Member')}</span>
+              <strong class="t-title-lg" style="color:#FFFFFF;margin-top:2px;">${esc(m.messName)}</strong>
+              <p class="hub-mess-hero__meta">${esc(m.messCode)} · ${esc(m.roomLabel || 'Room 1')}</p>
             </div>
-            <a href="/app/mess" data-link class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.5rem;">View mess</a>
+            <a href="/app/home" data-link class="iso-btn iso-btn--open iso-act" style="min-height:2.5rem;padding-inline:var(--space-4);">${t('open_mess')}</a>
           </div>
-        ` : `<div class="row-between"><span class="t-body muted">Not in an active mess</span><a href="/hub" data-link class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.5rem;">Hub</a></div>`}
+        </section>
+      ` : `
+        <div class="iso-card" style="border-radius:1.25rem;">
+          <div class="row-between">
+            <span class="t-body muted">Not in an active mess</span>
+            <a href="/hub" data-link class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.5rem;">Hub</a>
+          </div>
+        </div>
+      `}
+
+      <p class="settings-group-label">Quick details</p>
+      <div class="grid-two" style="gap:var(--space-2);">
+        ${statCell('Mobile', u.phone || 'Not added')}
+        ${statCell('Alt / WhatsApp', u.altPhone)}
+        ${statCell('Date of birth', u.dateOfBirth)}
+        ${statCell('Blood group', u.bloodGroup)}
       </div>
 
-      <p class="settings-group-label">Personal &amp; Contact</p>
-      <div class="list-group">
-        ${row('Mobile', u.phone || 'Not added')}
-        ${row('Alt / WhatsApp', u.altPhone)}
-        ${row('Blood group', u.bloodGroup)}
-        ${row('Occupation', u.occupation)}
-        ${row('Date of birth', u.dateOfBirth)}
-        ${row('Present address', u.address)}
-        ${row('Permanent address', u.permanentAddress)}
-        ${row('Emergency contact', [u.emergencyContactName, u.emergencyContactPhone].filter(Boolean).join(' · '))}
-      </div>
+      ${(u.address || u.permanentAddress || u.emergencyContactName || u.emergencyContactPhone) ? `
+        <p class="settings-group-label">Address &amp; Emergency</p>
+        <div class="list-group">
+          ${kvRow('Present address', u.address)}
+          ${kvRow('Permanent address', u.permanentAddress)}
+          ${kvRow('Emergency contact', [u.emergencyContactName, u.emergencyContactPhone].filter(Boolean).join(' · '))}
+        </div>
+      ` : ''}
   `, { showBack: true, backHref, title: t('my_profile') });
   bindGlobalUiHelpers();
 }
 
-/* === /onboarding/profile === */
-export async function renderProfileEdit({ query = {} } = {}) {
+/* === /onboarding/profile (Personal Identity ONLY — email/password live in Account Security) === */
+export async function renderProfileEdit() {
   if (!state.user) return navigate('/login', { replace: true });
   const u = state.user;
-  const bloodGroups = ['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+  const bloodOptions = [
+    { value: '', label: 'Select' },
+    ...['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((bg) => ({ value: bg, label: bg })),
+  ];
   const backHref = '/account/profile';
-
-  // Handle direct email-change confirmation link click: /onboarding/profile?token=...&email=...
-  let emailConfirmBanner = '';
-  if (query.token && query.email) {
-    try {
-      await api('/api/account/email/confirm-change', {
-        method: 'POST',
-        body: { newEmail: query.email, token: query.token },
-      });
-      await refreshSession();
-      syncUserToFirestore(state.user);
-      showToast('Email updated! Old email notified.');
-      navigate('/onboarding/profile', { replace: true });
-      return;
-    } catch (err) {
-      emailConfirmBanner = noticeBox('danger', err.message);
-    }
-  }
 
   root().innerHTML = hubShell(`
       <section class="settings-profile-head" style="padding-block:var(--space-1) var(--space-2);">
@@ -109,39 +123,46 @@ export async function renderProfileEdit({ query = {} } = {}) {
         <div class="iso-card stack-sm" style="border-radius:1.25rem;gap:var(--space-3);">
           <div class="field-group">
             <label class="field-label" for="pr-name">Full name</label>
-            <input class="iso-field" id="pr-name" value="${esc(u.fullName)}" required>
+            <input class="iso-field" id="pr-name" value="${esc(u.fullName)}" minlength="2" maxlength="80" required>
           </div>
           <div class="grid-two" style="gap:var(--space-2);">
             <div class="field-group">
-              <label class="field-label" for="pr-blood">Blood group</label>
-              <select class="iso-field" id="pr-blood">
-                ${bloodGroups.map((bg) => `<option value="${bg}" ${u.bloodGroup === bg ? 'selected' : ''}>${bg || 'Select'}</option>`).join('')}
-              </select>
+              <label class="field-label" for="pr-blood-btn">Blood group</label>
+              ${renderSelectPicker({ id: 'pr-blood', options: bloodOptions, value: u.bloodGroup || '', placeholder: 'Select' })}
             </div>
             <div class="field-group">
-              <label class="field-label" for="pr-dob">Date of birth</label>
-              <input class="iso-field" id="pr-dob" type="date" value="${esc(u.dateOfBirth || '')}" disabled title="Locked for age & PDPA compliance">
+              <span class="field-label" style="display:inline-flex;align-items:center;gap:6px;">
+                <label for="pr-dob">Date of birth</label>
+                <span class="iso-info-tip" tabindex="0" role="button" aria-label="Date of birth is locked for age and PDPA compliance">
+                  ${icon('info', 'icon-xs')}
+                  <span class="iso-info-tip__bubble" role="tooltip">Locked for age &amp; PDPA compliance.</span>
+                </span>
+              </span>
+              <input class="iso-field" id="pr-dob" type="date" value="${esc(u.dateOfBirth || '')}" disabled>
             </div>
           </div>
           <div class="field-group">
-            <label class="field-label" for="pr-occ">Occupation / University</label>
-            <input class="iso-field" id="pr-occ" value="${esc(u.occupation || '')}" placeholder="e.g. Student, BUET / Software Engineer">
+            <label class="field-label" for="pr-occ">Occupation / Institution</label>
+            <input class="iso-field" id="pr-occ" maxlength="80" value="${esc(u.occupation || '')}" placeholder="e.g. CSE Student, BUET or Software Engineer">
           </div>
           <div class="field-group">
-            <label class="field-label" for="pr-bio">Short bio (optional)</label>
-            <input class="iso-field" id="pr-bio" value="${esc(u.bio || '')}" placeholder="e.g. Quiet roommate, prefers early dinner">
+            <div class="row-between">
+              <label class="field-label" for="pr-bio">Short bio (optional)</label>
+              <span class="t-micro muted num" id="pr-bio-count">${(u.bio || '').length}/120</span>
+            </div>
+            <input class="iso-field" id="pr-bio" maxlength="120" value="${esc(u.bio || '')}" placeholder="e.g. Prefers dinner after 9 PM · early riser">
           </div>
         </div>
 
         <p class="settings-group-label">Contact details</p>
         <div class="iso-card stack-sm" style="border-radius:1.25rem;gap:var(--space-3);">
           <div class="field-group">
-            <label class="field-label" for="pr-phone">Primary mobile number</label>
-            <input class="iso-field" id="pr-phone" type="tel" inputmode="tel" value="${esc(u.phone || '')}" placeholder="01711-223344">
+            <label class="field-label" for="pr-phone">Primary mobile (BD)</label>
+            <input class="iso-field" id="pr-phone" type="tel" inputmode="tel" value="${esc(u.phone || '')}" placeholder="01712-345678">
           </div>
           <div class="field-group">
-            <label class="field-label" for="pr-alt-phone">Optional / WhatsApp number</label>
-            <input class="iso-field" id="pr-alt-phone" type="tel" inputmode="tel" value="${esc(u.altPhone || '')}" placeholder="01811-000000">
+            <label class="field-label" for="pr-alt-phone">Backup / WhatsApp (optional)</label>
+            <input class="iso-field" id="pr-alt-phone" type="tel" inputmode="tel" value="${esc(u.altPhone || '')}" placeholder="01812-345678">
           </div>
         </div>
 
@@ -149,19 +170,25 @@ export async function renderProfileEdit({ query = {} } = {}) {
         <div class="iso-card stack-sm" style="border-radius:1.25rem;gap:var(--space-3);">
           <div class="field-group">
             <label class="field-label" for="pr-addr">Present address</label>
-            <input class="iso-field" id="pr-addr" value="${esc(u.address || '')}" placeholder="House, road, area (e.g. Mirpur 10, Dhaka)">
+            <input class="iso-field" id="pr-addr" maxlength="200" value="${esc(u.address || '')}" placeholder="e.g. House 14, Road 6, Mirpur 10, Dhaka">
           </div>
           <div class="field-group">
-            <label class="field-label" for="pr-paddr">Permanent address (home district)</label>
-            <input class="iso-field" id="pr-paddr" value="${esc(u.permanentAddress || '')}" placeholder="Village/town, district">
+            <label class="field-label" for="pr-paddr">Permanent address</label>
+            <input class="iso-field" id="pr-paddr" maxlength="200" value="${esc(u.permanentAddress || '')}" placeholder="e.g. Sadar Upazila, Bogura">
           </div>
           <div class="grid-two" style="gap:var(--space-2);">
             <div class="field-group">
               <label class="field-label" for="pr-em-name">Emergency contact</label>
-              <input class="iso-field" id="pr-em-name" value="${esc(u.emergencyContactName || '')}" placeholder="Name (e.g. Father)">
+              <input class="iso-field" id="pr-em-name" maxlength="80" value="${esc(u.emergencyContactName || '')}" placeholder="e.g. Father / Elder Brother">
             </div>
             <div class="field-group">
-              <label class="field-label" for="pr-em-phone">Emergency phone</label>
+              <span class="field-label" style="display:inline-flex;align-items:center;gap:6px;">
+                <label for="pr-em-phone">Emergency phone</label>
+                <span class="iso-info-tip" tabindex="0" role="button" aria-label="Must be different from your primary mobile number">
+                  ${icon('info', 'icon-xs')}
+                  <span class="iso-info-tip__bubble" role="tooltip">Must differ from your primary number.</span>
+                </span>
+              </span>
               <input class="iso-field" id="pr-em-phone" type="tel" inputmode="tel" value="${esc(u.emergencyContactPhone || '')}" placeholder="017XX-XXXXXX">
             </div>
           </div>
@@ -169,19 +196,13 @@ export async function renderProfileEdit({ query = {} } = {}) {
 
         <button type="submit" class="iso-btn iso-btn--primary iso-btn--pill iso-btn--block iso-act" style="min-height:3.125rem;">${t('save_profile')}</button>
       </form>
-
-      <p class="settings-group-label">Account email (verified)</p>
-      <div class="iso-card stack-sm" style="border-radius:1.25rem;gap:var(--space-3);">
-        <div id="em-msg">${emailConfirmBanner}</div>
-        <p class="t-caption secondary">Current: <strong>${esc(u.email)}</strong>. Changing email sends a verification link to the new address and a security alert to the old one.</p>
-        <div class="field-group">
-          <label class="field-label" for="em-new">New email address</label>
-          <input class="iso-field" id="em-new" type="email" placeholder="new@example.com">
-        </div>
-        <button id="em-send" type="button" class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act">Send verification link</button>
-      </div>
   `, { showBack: true, backHref, title: t('edit_profile_title') });
   bindGlobalUiHelpers();
+  const cleanupBlood = bindSelectPicker('pr-blood');
+
+  const bioInput = document.getElementById('pr-bio');
+  const bioCount = document.getElementById('pr-bio-count');
+  bioInput.oninput = () => { bioCount.textContent = `${bioInput.value.length}/120`; };
 
   document.getElementById('pr-form').onsubmit = async (e) => {
     e.preventDefault();
@@ -204,21 +225,13 @@ export async function renderProfileEdit({ query = {} } = {}) {
       await refreshSession();
       syncUserToFirestore(state.user);
       showToast('Profile saved.');
-      navigate('/account/profile');
+      goBack('/account/profile');
     } catch (err) {
       document.getElementById('pr-msg').innerHTML = noticeBox('danger', err.message);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
-
-  document.getElementById('em-send').onclick = async () => {
-    try {
-      await api('/api/account/email/request-change', { method: 'POST', body: { newEmail: document.getElementById('em-new').value.trim() } });
-      document.getElementById('em-msg').innerHTML = noticeBox('success', 'Verification link sent to your new email! Open the link from your inbox (or Dev Email Outbox) to confirm.');
-    } catch (err) {
-      document.getElementById('em-msg').innerHTML = noticeBox('danger', err.message);
-    }
-  };
+  return cleanupBlood;
 }
 
 /* === /account/mess-history === */
@@ -280,15 +293,44 @@ export async function renderMessHistoryDetail({ params }) {
   });
 }
 
-/* === /account/security === */
-export async function renderAccountSecurity() {
+/* === /account/security (Email, Password, Passkey, 2FA, Sessions & Data — separated from Profile) === */
+export async function renderAccountSecurity({ query = {} } = {}) {
+  // Handle direct email-change confirmation link click: /account/security?token=...&email=...
+  let emailConfirmBanner = '';
+  if (query.token && query.email) {
+    try {
+      await api('/api/account/email/confirm-change', {
+        method: 'POST',
+        body: { newEmail: query.email, token: query.token },
+      });
+      await refreshSession();
+      syncUserToFirestore(state.user);
+      showToast('Email updated! Old email notified.');
+      navigate('/account/security', { replace: true });
+      return;
+    } catch (err) {
+      emailConfirmBanner = noticeBox('danger', err.message);
+    }
+  }
+
   const data = await api('/api/account/security');
   const u = data.user;
   root().innerHTML = authLayout({
     title: 'Account security',
-    subtitle: 'Manage sign-in methods, active devices, data export, and account deletion.',
-    backHref: state.membership ? '/app/more' : '/hub',
+    subtitle: 'Manage verified email, sign-in methods, active devices, data export, and account deletion.',
+    backHref: '/account/settings',
     body: `
+      <div class="iso-card stack-sm">
+        <div id="em-msg">${emailConfirmBanner}</div>
+        <h2 class="t-title-md">Account email (verified)</h2>
+        <p class="t-caption secondary">Current: <strong>${esc(u.email)}</strong>. Changing email sends a verification link to the new address and a security alert to the old one.</p>
+        <div class="field-group">
+          <label class="field-label" for="em-new">New email address</label>
+          <input class="iso-field" id="em-new" type="email" placeholder="new@example.com">
+        </div>
+        <button id="em-send" type="button" class="iso-btn iso-btn--secondary iso-btn--block iso-act">Send verification link</button>
+      </div>
+
       <div class="iso-card stack">
         <div id="sec-msg"></div>
         <h2 class="t-title-md">Password & Passkey</h2>
@@ -343,6 +385,15 @@ export async function renderAccountSecurity() {
   });
   bindGlobalUiHelpers();
   const msg = document.getElementById('sec-msg');
+
+  document.getElementById('em-send').onclick = async () => {
+    try {
+      await api('/api/account/email/request-change', { method: 'POST', body: { newEmail: document.getElementById('em-new').value.trim() } });
+      document.getElementById('em-msg').innerHTML = noticeBox('success', 'Verification link sent to your new email! Open the link from your inbox (or Dev Email Outbox) to confirm.');
+    } catch (err) {
+      document.getElementById('em-msg').innerHTML = noticeBox('danger', err.message);
+    }
+  };
 
   document.getElementById('sec-pk').onclick = async () => {
     try {
