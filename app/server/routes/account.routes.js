@@ -17,16 +17,22 @@ export function registerAccountRoutes(router) {
   // Profile Edit & Save (/onboarding/profile)
   router.post('/api/account/profile', (req, res, body) => {
     const { user } = requireAuth(req);
+    const cleanText = (v, max) => String(v || '').replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+
     const fullName = assertValidFullName(body.fullName);
     const phone = assertValidPhone(body.phone, { required: false, label: 'primary mobile number' });
     const altPhone = assertValidPhone(body.altPhone, { required: false, label: 'backup / WhatsApp number' });
-    const address = String(body.address || '').trim().slice(0, 200);
-    const permanentAddress = String(body.permanentAddress || '').trim().slice(0, 200);
+    const address = cleanText(body.address, 200);
+    const permanentAddress = cleanText(body.permanentAddress, 200);
     const bloodGroup = String(body.bloodGroup || '').trim().toUpperCase();
-    const occupation = String(body.occupation || '').trim().slice(0, 80);
-    const emergencyContactName = String(body.emergencyContactName || '').trim().slice(0, 80);
+    const occupation = cleanText(body.occupation, 80);
+    const emergencyContactName = cleanText(body.emergencyContactName, 80);
     const emergencyContactPhone = assertValidPhone(body.emergencyContactPhone, { required: false, label: 'emergency contact number' });
-    const bio = String(body.bio || '').trim().slice(0, 240);
+    const bio = cleanText(body.bio, 240);
+
+    if (phone && emergencyContactPhone && emergencyContactPhone === phone) {
+      throw new HttpError(400, 'EMERGENCY_SAME_AS_PRIMARY', 'Emergency contact number must be different from your primary mobile number.');
+    }
 
     const ALLOWED_BLOOD = new Set(['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']);
     if (!ALLOWED_BLOOD.has(bloodGroup)) throw new HttpError(400, 'INVALID_BLOOD_GROUP', 'Choose a valid blood group.');

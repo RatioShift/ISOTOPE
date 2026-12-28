@@ -13,14 +13,19 @@ import { t } from '../../ui/i18n.js';
 const root = () => document.getElementById('root');
 
 /* === /account/profile (Profile Overview — shows full identity, current mess & Edit button) === */
-export async function renderProfileOverview() {
+export async function renderProfileOverview({ query = {} } = {}) {
   if (!state.user) {
     const me = await refreshSession();
     if (!me.authenticated) return navigate('/login', { replace: true });
   }
   const u = state.user;
   const m = state.membership;
-  const backHref = m ? '/app/home' : '/hub';
+  const from = query.from || '';
+  const backHref = from === 'hub'
+    ? '/hub'
+    : from === 'settings'
+      ? '/account/settings'
+      : (m ? '/app/home' : '/hub');
   const row = (label, val) => val
     ? `<div class="iso-row iso-row--kv"><span class="t-caption muted">${esc(label)}</span><strong class="t-body">${esc(val)}</strong></div>`
     : '';
@@ -100,30 +105,38 @@ export async function renderProfileEdit() {
               </select>
             </div>
             <div class="field-group">
-              <label class="field-label" for="pr-dob">Date of birth</label>
-              <input class="iso-field" id="pr-dob" type="date" value="${esc(u.dateOfBirth || '')}" disabled title="Locked for age & PDPA compliance">
+              <span class="field-label" style="display:inline-flex;align-items:center;gap:6px;">
+                <label for="pr-dob">Date of birth</label>
+                <span class="iso-info-tip" tabindex="0" role="button" aria-label="Date of birth is locked for age and PDPA compliance">
+                  ${icon('info', 'icon-xs')}
+                  <span class="iso-info-tip__bubble" role="tooltip">Locked for age &amp; PDPA compliance.</span>
+                </span>
+              </span>
+              <input class="iso-field" id="pr-dob" type="date" value="${esc(u.dateOfBirth || '')}" disabled>
             </div>
           </div>
-          <span class="field-help">Date of birth is locked for age &amp; PDPA compliance.</span>
           <div class="field-group">
-            <label class="field-label" for="pr-occ">Occupation / University</label>
-            <input class="iso-field" id="pr-occ" maxlength="80" value="${esc(u.occupation || '')}" placeholder="e.g. Student, BUET / Software Engineer">
+            <label class="field-label" for="pr-occ">Occupation / Institution</label>
+            <input class="iso-field" id="pr-occ" maxlength="80" value="${esc(u.occupation || '')}" placeholder="e.g. CSE Student, BUET or Software Engineer">
           </div>
           <div class="field-group">
-            <label class="field-label" for="pr-bio">Short bio (optional)</label>
-            <input class="iso-field" id="pr-bio" maxlength="240" value="${esc(u.bio || '')}" placeholder="e.g. Quiet roommate, prefers early dinner">
+            <div class="row-between">
+              <label class="field-label" for="pr-bio">Short bio (optional)</label>
+              <span class="t-micro muted num" id="pr-bio-count">${(u.bio || '').length}/240</span>
+            </div>
+            <input class="iso-field" id="pr-bio" maxlength="240" value="${esc(u.bio || '')}" placeholder="e.g. Prefers dinner after 9 PM · early riser">
           </div>
         </div>
 
         <p class="settings-group-label">Contact details</p>
         <div class="iso-card stack-sm" style="border-radius:1.25rem;gap:var(--space-3);">
           <div class="field-group">
-            <label class="field-label" for="pr-phone">Primary mobile number</label>
-            <input class="iso-field" id="pr-phone" type="tel" inputmode="tel" value="${esc(u.phone || '')}" placeholder="01711-223344">
+            <label class="field-label" for="pr-phone">Primary mobile (BD)</label>
+            <input class="iso-field" id="pr-phone" type="tel" inputmode="tel" value="${esc(u.phone || '')}" placeholder="01712-345678">
           </div>
           <div class="field-group">
-            <label class="field-label" for="pr-alt-phone">Optional / WhatsApp number</label>
-            <input class="iso-field" id="pr-alt-phone" type="tel" inputmode="tel" value="${esc(u.altPhone || '')}" placeholder="01811-000000">
+            <label class="field-label" for="pr-alt-phone">Backup / WhatsApp (optional)</label>
+            <input class="iso-field" id="pr-alt-phone" type="tel" inputmode="tel" value="${esc(u.altPhone || '')}" placeholder="01812-345678">
           </div>
         </div>
 
@@ -131,36 +144,32 @@ export async function renderProfileEdit() {
         <div class="iso-card stack-sm" style="border-radius:1.25rem;gap:var(--space-3);">
           <div class="field-group">
             <label class="field-label" for="pr-addr">Present address</label>
-            <input class="iso-field" id="pr-addr" maxlength="200" value="${esc(u.address || '')}" placeholder="House, road, area (e.g. Mirpur 10, Dhaka)">
+            <input class="iso-field" id="pr-addr" maxlength="200" value="${esc(u.address || '')}" placeholder="e.g. House 14, Road 6, Mirpur 10, Dhaka">
           </div>
           <div class="field-group">
-            <label class="field-label" for="pr-paddr">Permanent address (home district)</label>
-            <input class="iso-field" id="pr-paddr" maxlength="200" value="${esc(u.permanentAddress || '')}" placeholder="Village/town, district">
+            <label class="field-label" for="pr-paddr">Permanent address</label>
+            <input class="iso-field" id="pr-paddr" maxlength="200" value="${esc(u.permanentAddress || '')}" placeholder="e.g. Sadar Upazila, Bogura">
           </div>
           <div class="grid-two" style="gap:var(--space-2);">
             <div class="field-group">
               <label class="field-label" for="pr-em-name">Emergency contact</label>
-              <input class="iso-field" id="pr-em-name" maxlength="80" value="${esc(u.emergencyContactName || '')}" placeholder="Name (e.g. Father)">
+              <input class="iso-field" id="pr-em-name" maxlength="80" value="${esc(u.emergencyContactName || '')}" placeholder="e.g. Father / Elder Brother">
             </div>
             <div class="field-group">
               <label class="field-label" for="pr-em-phone">Emergency phone</label>
-              <input class="iso-field" id="pr-em-phone" type="tel" inputmode="tel" value="${esc(u.emergencyContactPhone || '')}" placeholder="017XX-XXXXXX">
+              <input class="iso-field" id="pr-em-phone" type="tel" inputmode="tel" value="${esc(u.emergencyContactPhone || '')}" placeholder="Must differ from primary">
             </div>
           </div>
         </div>
 
         <button type="submit" class="iso-btn iso-btn--primary iso-btn--pill iso-btn--block iso-act" style="min-height:3.125rem;">${t('save_profile')}</button>
       </form>
-
-      <div class="list-group" style="margin-top:var(--space-1);">
-        <a class="iso-row iso-act" href="/account/security" data-link>
-          ${icon('shield', 'icon-sm')}
-          <span>${t('security_manage_note')}</span>
-          ${icon('chevron-right', 'icon-sm')}
-        </a>
-      </div>
   `, { showBack: true, backHref, title: t('edit_profile_title') });
   bindGlobalUiHelpers();
+
+  const bioInput = document.getElementById('pr-bio');
+  const bioCount = document.getElementById('pr-bio-count');
+  bioInput.oninput = () => { bioCount.textContent = `${bioInput.value.length}/240`; };
 
   document.getElementById('pr-form').onsubmit = async (e) => {
     e.preventDefault();

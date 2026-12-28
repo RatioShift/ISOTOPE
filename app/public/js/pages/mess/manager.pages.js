@@ -6,6 +6,7 @@ import { esc, formatTaka, formatDate, formatDateTime } from '../../ui/format.js'
 import {
   authLayout, passwordField, noticeBox, bindGlobalUiHelpers, showToast,
 } from '../../ui/components.js';
+import { renderDatePicker, bindDatePicker, getDatePickerValue } from '../../ui/date-picker.js';
 
 const root = () => document.getElementById('root');
 
@@ -56,11 +57,13 @@ export async function renderLeave() {
     ` : `
       <div class="iso-card stack">
         <div id="lv-err"></div>
-        <div class="field-group">
-          <label class="field-label" for="lv-date">Your last day in the mess</label>
-          <input class="iso-field" type="date" id="lv-date" value="${esc(data.lastDay)}">
-          <span class="field-help">No meals or costs can be added after this date. Rules v${data.ruleVersion} apply.</span>
-        </div>
+        ${renderDatePicker({
+          idPrefix: 'lv-date',
+          label: 'Your last day in the mess',
+          value: data.lastDay,
+          help: `No meals or costs can be added after this date. Rules v${data.ruleVersion} apply.`,
+          mode: 'future',
+        })}
         <div class="list-group" id="lv-preview">
           <div class="iso-row iso-row--no-icon"><span>Current due / credit</span><strong class="t-amount num">${formatTaka(data.previewDuePaisa)}</strong></div>
           <div class="iso-row iso-row--no-icon"><span>Fixed bills (this month)</span><strong class="t-amount num">${formatTaka(data.previewFixedPaisa)}</strong></div>
@@ -80,9 +83,12 @@ export async function renderLeave() {
       renderLeave();
     };
   } else {
+    const cleanupPicker = bindDatePicker('lv-date');
     document.getElementById('lv-submit').onclick = async () => {
       try {
-        await api('/api/mess/leave', { method: 'POST', body: { lastDay: document.getElementById('lv-date').value } });
+        const lastDay = getDatePickerValue('lv-date');
+        await api('/api/mess/leave', { method: 'POST', body: { lastDay } });
+        cleanupPicker();
         await refreshSession();
         showToast('Leave request sent. Manager notified.');
         renderLeave();
@@ -90,6 +96,7 @@ export async function renderLeave() {
         document.getElementById('lv-err').innerHTML = noticeBox('danger', err.message);
       }
     };
+    return cleanupPicker;
   }
 }
 

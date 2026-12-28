@@ -46,7 +46,7 @@ function hubHeaderRow(u, subtitle) {
       </div>
       ${avatarHtml(u, { className: 'hub-avatar-lg' })}
     </section>
-    <a href="/account/profile" data-link class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act" style="min-height:2.75rem;">
+    <a href="/account/profile?from=hub" data-link class="iso-btn iso-btn--secondary iso-btn--pill iso-btn--block iso-act" style="min-height:2.75rem;">
       ${icon('user', 'icon-xs')}<span>${t('my_profile')}</span>
     </a>
   `;
@@ -83,7 +83,7 @@ export async function renderAccountSettings() {
     <section class="settings-profile-head">
       <div class="settings-avatar-wrap">
         ${avatarHtml(u, { className: 'hub-avatar-lg', style: 'width:5rem;height:5rem;font-size:1.9rem;' })}
-        <a href="/account/profile" data-link class="settings-avatar-edit" aria-label="${t('my_profile')}" title="${t('my_profile')}">${icon('user', 'icon-xs')}</a>
+        <a href="/account/profile?from=settings" data-link class="settings-avatar-edit" aria-label="${t('my_profile')}" title="${t('my_profile')}">${icon('user', 'icon-xs')}</a>
       </div>
       <div style="min-width:0;max-width:100%;">
         <strong class="t-title-lg" style="display:block;">${esc(u.fullName)}</strong>
