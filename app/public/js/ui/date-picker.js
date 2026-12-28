@@ -165,3 +165,50 @@ export function bindDatePicker(idPrefix = 'su-dob') {
   document.addEventListener('pointerdown', onDocClick);
   return () => document.removeEventListener('pointerdown', onDocClick);
 }
+
+/* Reusable floating popover Select Picker (same Isotope UI as Date Picker) */
+export function renderSelectPicker({ id, options = [], value = '', placeholder = 'Select' } = {}) {
+  const current = options.find((o) => o.value === value);
+  const label = current ? current.label : placeholder;
+  return `<div class="dob-field-wrap" id="${id}-wrap" style="position:relative;">
+    <button type="button" class="iso-field row-between" id="${id}-btn" aria-haspopup="listbox" aria-expanded="false" style="text-align:left;cursor:pointer;">
+      <span id="${id}-label">${esc(label)}</span>
+      <span class="muted" style="font-size:0.75rem;">▾</span>
+    </button>
+    <input type="hidden" id="${id}" value="${esc(value)}">
+    <div class="dob-popover dob-popover--wide" id="${id}-pop" hidden role="listbox">
+      ${options.map((o) => `<button type="button" class="dob-pop-item" data-val="${esc(o.value)}" aria-selected="${o.value === value}">${esc(o.label)}</button>`).join('')}
+    </div>
+  </div>`;
+}
+
+export function bindSelectPicker(id) {
+  const wrap = document.getElementById(`${id}-wrap`);
+  const btn = document.getElementById(`${id}-btn`);
+  const input = document.getElementById(id);
+  const label = document.getElementById(`${id}-label`);
+  const pop = document.getElementById(`${id}-pop`);
+  if (!wrap || !btn || !input || !pop) return () => {};
+
+  const close = () => { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+  btn.onclick = () => {
+    const opening = pop.hidden;
+    pop.hidden = !opening;
+    btn.setAttribute('aria-expanded', String(opening));
+    if (opening) {
+      const sel = pop.querySelector('[aria-selected="true"]');
+      if (sel) sel.scrollIntoView({ block: 'center' });
+    }
+  };
+  pop.onclick = (e) => {
+    const item = e.target.closest('.dob-pop-item');
+    if (!item) return;
+    input.value = item.dataset.val;
+    label.textContent = item.textContent;
+    pop.querySelectorAll('.dob-pop-item').forEach((b) => b.setAttribute('aria-selected', String(b === item)));
+    close();
+  };
+  const onDoc = (e) => { if (!wrap.contains(e.target)) close(); };
+  document.addEventListener('pointerdown', onDoc);
+  return () => document.removeEventListener('pointerdown', onDoc);
+}

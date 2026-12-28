@@ -1,18 +1,19 @@
 /* Profile, Mess History & Account Security pages (Page tree section 4) */
 import { api, state, refreshSession, clearLocalAuthState } from '../../core/api.js';
 import { syncUserToFirestore } from '../../core/firebase.js';
-import { navigate } from '../../core/router.js';
+import { navigate, goBack } from '../../core/router.js';
 import { icon } from '../../ui/icons.js';
 import { esc, formatTaka, formatDateTime, formatDate } from '../../ui/format.js';
 import {
   authLayout, passwordField, noticeBox, bindGlobalUiHelpers, showToast, avatarHtml,
 } from '../../ui/components.js';
+import { renderSelectPicker, bindSelectPicker } from '../../ui/date-picker.js';
 import { hubShell } from '../hub/hub.pages.js';
 import { t } from '../../ui/i18n.js';
 
 const root = () => document.getElementById('root');
 
-/* === /account/profile (Profile Overview — shows full identity, current mess & Edit button) === */
+/* === /account/profile (Redesigned Isotope Identity Card + Bento overview) === */
 export async function renderProfileOverview({ query = {} } = {}) {
   if (!state.user) {
     const me = await refreshSession();
@@ -21,53 +22,77 @@ export async function renderProfileOverview({ query = {} } = {}) {
   const u = state.user;
   const m = state.membership;
   const from = query.from || '';
-  const backHref = from === 'hub'
-    ? '/hub'
-    : from === 'settings'
-      ? '/account/settings'
-      : (m ? '/app/home' : '/hub');
-  const row = (label, val) => val
+  const inHubScope = from === 'hub' || state.uiScope === 'hub' || !m;
+  const backHref = from === 'settings'
+    ? '/account/settings'
+    : (inHubScope ? '/hub' : '/app/home');
+
+  const statCell = (label, val) => `
+    <div class="iso-card" style="padding:var(--space-3);border-radius:1rem;gap:2px;">
+      <span class="t-micro muted">${esc(label)}</span>
+      <strong class="t-body truncate" style="display:block;">${esc(val || '—')}</strong>
+    </div>`;
+
+  const kvRow = (label, val) => val
     ? `<div class="iso-row iso-row--kv"><span class="t-caption muted">${esc(label)}</span><strong class="t-body">${esc(val)}</strong></div>`
     : '';
 
   root().innerHTML = hubShell(`
-      <section class="settings-profile-head">
-        ${avatarHtml(u, { className: 'hub-avatar-lg', style: 'width:5rem;height:5rem;font-size:1.95rem;' })}
+      <section class="iso-card text-center stack-sm" style="border-radius:1.5rem;padding:var(--space-5) var(--space-4);justify-items:center;">
+        ${avatarHtml(u, { className: 'hub-avatar-lg', style: 'width:5.25rem;height:5.25rem;font-size:2rem;' })}
         <div style="min-width:0;max-width:100%;">
           <strong class="t-title-lg" style="display:block;">${esc(u.fullName)}</strong>
           <p class="t-caption muted truncate">${esc(u.email)}</p>
         </div>
-        ${u.bio ? `<p class="t-caption secondary" style="max-width:22rem;">${esc(u.bio)}</p>` : ''}
-        <a href="/onboarding/profile" data-link class="iso-btn iso-btn--primary iso-btn--pill iso-act" style="min-height:2.75rem;padding-inline:var(--space-5);margin-top:var(--space-1);">
+        ${(u.occupation || u.bloodGroup) ? `
+          <div class="row-wrap" style="justify-content:center;gap:6px;">
+            ${u.occupation ? `<span class="badge badge--info">${esc(u.occupation)}</span>` : ''}
+            ${u.bloodGroup ? `<span class="badge badge--success">${esc(u.bloodGroup)}</span>` : ''}
+          </div>
+        ` : ''}
+        ${u.bio ? `<p class="t-caption secondary" style="max-width:20rem;">${esc(u.bio)}</p>` : ''}
+        <a href="/onboarding/profile" data-link class="iso-btn iso-btn--primary iso-btn--pill iso-act" style="min-height:2.75rem;padding-inline:var(--space-5);margin-top:4px;">
           ${t('edit_profile')}
         </a>
       </section>
 
       <p class="settings-group-label">Current Mess</p>
-      <div class="iso-card" style="border-radius:1.25rem;">
-        ${m ? `
-          <div class="row-between">
-            <div>
-              <span class="badge badge--info">${esc(m.role === 'manager' ? 'Manager' : 'Member')}</span>
-              <strong class="t-title-md" style="display:block;margin-top:4px;">${esc(m.messName)}</strong>
-              <p class="t-caption muted">${esc(m.messCode)} · ${esc(m.roomLabel || 'Room 1')}</p>
+      ${m ? `
+        <section class="hub-mess-hero" style="border-radius:1.375rem;padding:var(--space-4);">
+          <div class="row-between" style="align-items:flex-start;">
+            <div style="display:grid;gap:4px;">
+              <span class="hub-mess-hero__badge">${esc(m.role === 'manager' ? 'Manager' : 'Member')}</span>
+              <strong class="t-title-lg" style="color:#FFFFFF;margin-top:2px;">${esc(m.messName)}</strong>
+              <p class="hub-mess-hero__meta">${esc(m.messCode)} · ${esc(m.roomLabel || 'Room 1')}</p>
             </div>
-            <a href="/app/mess" data-link class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.5rem;">View mess</a>
+            <a href="/app/home" data-link class="iso-btn iso-btn--open iso-act" style="min-height:2.5rem;padding-inline:var(--space-4);">${t('open_mess')}</a>
           </div>
-        ` : `<div class="row-between"><span class="t-body muted">Not in an active mess</span><a href="/hub" data-link class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.5rem;">Hub</a></div>`}
+        </section>
+      ` : `
+        <div class="iso-card" style="border-radius:1.25rem;">
+          <div class="row-between">
+            <span class="t-body muted">Not in an active mess</span>
+            <a href="/hub" data-link class="iso-btn iso-btn--secondary iso-btn--pill iso-act" style="min-height:2.5rem;">Hub</a>
+          </div>
+        </div>
+      `}
+
+      <p class="settings-group-label">Quick details</p>
+      <div class="grid-two" style="gap:var(--space-2);">
+        ${statCell('Mobile', u.phone || 'Not added')}
+        ${statCell('Alt / WhatsApp', u.altPhone)}
+        ${statCell('Date of birth', u.dateOfBirth)}
+        ${statCell('Blood group', u.bloodGroup)}
       </div>
 
-      <p class="settings-group-label">Personal &amp; Contact</p>
-      <div class="list-group">
-        ${row('Mobile', u.phone || 'Not added')}
-        ${row('Alt / WhatsApp', u.altPhone)}
-        ${row('Blood group', u.bloodGroup)}
-        ${row('Occupation', u.occupation)}
-        ${row('Date of birth', u.dateOfBirth)}
-        ${row('Present address', u.address)}
-        ${row('Permanent address', u.permanentAddress)}
-        ${row('Emergency contact', [u.emergencyContactName, u.emergencyContactPhone].filter(Boolean).join(' · '))}
-      </div>
+      ${(u.address || u.permanentAddress || u.emergencyContactName || u.emergencyContactPhone) ? `
+        <p class="settings-group-label">Address &amp; Emergency</p>
+        <div class="list-group">
+          ${kvRow('Present address', u.address)}
+          ${kvRow('Permanent address', u.permanentAddress)}
+          ${kvRow('Emergency contact', [u.emergencyContactName, u.emergencyContactPhone].filter(Boolean).join(' · '))}
+        </div>
+      ` : ''}
   `, { showBack: true, backHref, title: t('my_profile') });
   bindGlobalUiHelpers();
 }
@@ -76,7 +101,10 @@ export async function renderProfileOverview({ query = {} } = {}) {
 export async function renderProfileEdit() {
   if (!state.user) return navigate('/login', { replace: true });
   const u = state.user;
-  const bloodGroups = ['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+  const bloodOptions = [
+    { value: '', label: 'Select' },
+    ...['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((bg) => ({ value: bg, label: bg })),
+  ];
   const backHref = '/account/profile';
 
   root().innerHTML = hubShell(`
@@ -99,10 +127,8 @@ export async function renderProfileEdit() {
           </div>
           <div class="grid-two" style="gap:var(--space-2);">
             <div class="field-group">
-              <label class="field-label" for="pr-blood">Blood group</label>
-              <select class="iso-field" id="pr-blood">
-                ${bloodGroups.map((bg) => `<option value="${bg}" ${u.bloodGroup === bg ? 'selected' : ''}>${bg || 'Select'}</option>`).join('')}
-              </select>
+              <label class="field-label" for="pr-blood-btn">Blood group</label>
+              ${renderSelectPicker({ id: 'pr-blood', options: bloodOptions, value: u.bloodGroup || '', placeholder: 'Select' })}
             </div>
             <div class="field-group">
               <span class="field-label" style="display:inline-flex;align-items:center;gap:6px;">
@@ -122,9 +148,9 @@ export async function renderProfileEdit() {
           <div class="field-group">
             <div class="row-between">
               <label class="field-label" for="pr-bio">Short bio (optional)</label>
-              <span class="t-micro muted num" id="pr-bio-count">${(u.bio || '').length}/240</span>
+              <span class="t-micro muted num" id="pr-bio-count">${(u.bio || '').length}/120</span>
             </div>
-            <input class="iso-field" id="pr-bio" maxlength="240" value="${esc(u.bio || '')}" placeholder="e.g. Prefers dinner after 9 PM · early riser">
+            <input class="iso-field" id="pr-bio" maxlength="120" value="${esc(u.bio || '')}" placeholder="e.g. Prefers dinner after 9 PM · early riser">
           </div>
         </div>
 
@@ -156,8 +182,14 @@ export async function renderProfileEdit() {
               <input class="iso-field" id="pr-em-name" maxlength="80" value="${esc(u.emergencyContactName || '')}" placeholder="e.g. Father / Elder Brother">
             </div>
             <div class="field-group">
-              <label class="field-label" for="pr-em-phone">Emergency phone</label>
-              <input class="iso-field" id="pr-em-phone" type="tel" inputmode="tel" value="${esc(u.emergencyContactPhone || '')}" placeholder="Must differ from primary">
+              <span class="field-label" style="display:inline-flex;align-items:center;gap:6px;">
+                <label for="pr-em-phone">Emergency phone</label>
+                <span class="iso-info-tip" tabindex="0" role="button" aria-label="Must be different from your primary mobile number">
+                  ${icon('info', 'icon-xs')}
+                  <span class="iso-info-tip__bubble" role="tooltip">Must differ from your primary number.</span>
+                </span>
+              </span>
+              <input class="iso-field" id="pr-em-phone" type="tel" inputmode="tel" value="${esc(u.emergencyContactPhone || '')}" placeholder="017XX-XXXXXX">
             </div>
           </div>
         </div>
@@ -166,10 +198,11 @@ export async function renderProfileEdit() {
       </form>
   `, { showBack: true, backHref, title: t('edit_profile_title') });
   bindGlobalUiHelpers();
+  const cleanupBlood = bindSelectPicker('pr-blood');
 
   const bioInput = document.getElementById('pr-bio');
   const bioCount = document.getElementById('pr-bio-count');
-  bioInput.oninput = () => { bioCount.textContent = `${bioInput.value.length}/240`; };
+  bioInput.oninput = () => { bioCount.textContent = `${bioInput.value.length}/120`; };
 
   document.getElementById('pr-form').onsubmit = async (e) => {
     e.preventDefault();
@@ -192,12 +225,13 @@ export async function renderProfileEdit() {
       await refreshSession();
       syncUserToFirestore(state.user);
       showToast('Profile saved.');
-      navigate('/account/profile');
+      goBack('/account/profile');
     } catch (err) {
       document.getElementById('pr-msg').innerHTML = noticeBox('danger', err.message);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
+  return cleanupBlood;
 }
 
 /* === /account/mess-history === */

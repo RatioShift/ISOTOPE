@@ -62,9 +62,10 @@ export async function renderAccountSettings() {
   const isDark = getTheme() === 'dark';
   const hasMess = Boolean(state.membership);
   const isMgr = state.membership?.role === 'manager';
-  const backHref = hasMess ? '/app/home' : '/hub';
+  const inHubScope = state.uiScope === 'hub' || !hasMess;
+  const backHref = inHubScope ? '/hub' : '/app/home';
 
-  const messMgmtHtml = hasMess ? `
+  const messMgmtHtml = !inHubScope ? `
     <p class="settings-group-label">${t('mess_management')}</p>
     <div class="list-group">
       <a class="iso-row iso-act" href="/hub" data-link>${icon('arrow-right-left', 'icon-sm')}<span>Hub / Leave mess</span>${icon('chevron-right', 'icon-sm')}</a>
@@ -156,6 +157,7 @@ export async function renderAccountSettings() {
 
 /* === /hub === */
 export async function renderHub() {
+  state.uiScope = 'hub';
   let data;
   try { data = await api('/api/hub'); }
   catch (err) {

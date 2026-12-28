@@ -263,6 +263,7 @@ function openAddEntrySheet(onSaved) {
 
 /* === /app/home === */
 export async function renderAppHome() {
+  state.uiScope = 'mess';
   let data;
   try { data = await api('/api/app/home'); }
   catch (err) {

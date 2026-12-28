@@ -28,7 +28,7 @@ export function registerAccountRoutes(router) {
     const occupation = cleanText(body.occupation, 80);
     const emergencyContactName = cleanText(body.emergencyContactName, 80);
     const emergencyContactPhone = assertValidPhone(body.emergencyContactPhone, { required: false, label: 'emergency contact number' });
-    const bio = cleanText(body.bio, 240);
+    const bio = cleanText(body.bio, 120);
 
     if (phone && emergencyContactPhone && emergencyContactPhone === phone) {
       throw new HttpError(400, 'EMERGENCY_SAME_AS_PRIMARY', 'Emergency contact number must be different from your primary mobile number.');
